@@ -1,9 +1,8 @@
-"""Telling players their roles: by DM, or the private "My role" button."""
+"""Telling players their roles through the private "My role" button."""
 
 import discord
 
 from bot.engine import Role, mafia_count
-from bot.services.dm import send_dm
 from bot.services.lobby import Lobby
 from bot.views.common import SafeView
 from bot.views.theme import ROLE_EMOJI, card
@@ -20,17 +19,13 @@ ROLE_TEXT = {
     Role.DETECTIVE: "Each night, learn one player's role.",
     Role.CIVILIAN: "Find the Mafia. Discuss and vote them out.",
 }
-CLOSED_DMS = ("📪 I can't DM some of you, so here are private buttons. "
-              "Press **My role**; only you will see the answer.")
-
 
 def intro_card(lobby: Lobby) -> dict:
     players = ", ".join(lobby.mention(user_id) for user_id in lobby.players)
-    where = ("👇 Press **My role**; only you will see the answer." if lobby.dm_failed
-             else "📬 I've sent your role to your DMs.")
     return card(
         "lobby", "🎭 Mafia",
-        f"👥 {players}\n\n🔪 {mafia_count(len(lobby.players))} mafia are among you.\n{where}")
+        f"👥 {players}\n\n🔪 {mafia_count(len(lobby.players))} mafia are among you.\n"
+        "👇 Press **My role**; only you will see the answer.")
 
 
 def _name(lobby: Lobby, user_id: int) -> str:
@@ -58,27 +53,6 @@ def role_text(lobby: Lobby, user_id: int) -> str:
                 if p.role is Role.MAFIA and p.id != user_id]
         text += "\nYour team: " + (", ".join(team) if team else "just you.")
     return text
-
-
-def role_card(lobby: Lobby, user_id: int) -> dict:
-    role = lobby.game.players[user_id].role
-    return card(role.value, f"{ROLE_EMOJI[role]} {ROLE_TITLE[role]}",
-                f"**{lobby.server}**\n{role_text(lobby, user_id)}")
-
-
-async def send_roles(lobby: Lobby) -> None:
-    """DM every real player. Marks the lobby if any of them can't be reached."""
-    for user_id, member in lobby.members.items():
-        if await send_dm(member, **role_card(lobby, user_id)) is None:
-            lobby.dm_failed = True
-
-
-async def report_closed_dms(bot, lobby: Lobby) -> None:
-    """A DM failed during the game: put the "My role" button in the channel, once."""
-    if lobby.dm_failed or lobby.channels is None:
-        return
-    lobby.dm_failed = True
-    await lobby.channels.channel.send(CLOSED_DMS, view=RoleView(bot, lobby))
 
 
 class RoleView(SafeView):

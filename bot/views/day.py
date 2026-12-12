@@ -1,4 +1,4 @@
-"""The day vote: every living player picks someone, or skips, by DM."""
+"""The day vote: every living player privately picks someone, or skips."""
 
 import discord
 

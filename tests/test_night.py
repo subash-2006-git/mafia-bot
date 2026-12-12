@@ -1,7 +1,6 @@
 import asyncio
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
-import discord
 import pytest
 from fakes import make_lobby_channel, text_of
 
@@ -33,8 +32,7 @@ async def started(bot, people=PEOPLE, total=7, **settings):
     lobby.fill(people[0], total)
     lobby.begin(people[0])
     assert await game_runner.start_game(bot, lobby, make_lobby_channel())
-    for member in lobby.members.values():
-        member.send.reset_mock()
+    lobby.channels.channel.send.reset_mock()
     return lobby
 
 
@@ -55,10 +53,20 @@ async def press(view, label, user_id=0):
     return mock
 
 
+def action_button(lobby):
+    return next(c.kwargs["view"] for c in lobby.channels.channel.send.await_args_list
+                if c.kwargs.get("view") is not None)
+
+
+async def open_choices(lobby, actor):
+    """Press "Night action" and return the reply."""
+    return await press(action_button(lobby), "Night action", actor)
+
+
 async def confirm(lobby, actor, target):
-    """Pick the target in the actor's DM and confirm it."""
-    view = [c.kwargs["view"] for c in lobby.members[actor].send.await_args_list
-            if "view" in c.kwargs][-1]
+    pressed = await open_choices(lobby, actor)
+    view = pressed.response.send_message.await_args.kwargs["view"]
+    assert pressed.response.send_message.await_args.kwargs["ephemeral"]
     await press(view, lobby.name(target))
     return await press(view, "Confirm")
 
@@ -70,10 +78,6 @@ async def settle():
 def speakers(lobby, permission="send_messages"):
     return {uid for uid, member in lobby.members.items()
             if getattr(lobby.channels.overwrites[member], permission)}
-
-
-def dmed(lobby):
-    return {uid for uid, member in lobby.members.items() if member.send.await_count}
 
 
 def morning(lobby):
@@ -88,15 +92,16 @@ async def test_turns_go_mafia_doctor_detective(bot):
     night = asyncio.create_task(game_runner.play_night(bot, lobby))
     await settle()
 
-    assert dmed(lobby) == set(mafia)
     assert speakers(lobby) == set()
+    early = await open_choices(lobby, doctor)
+    assert "isn't your turn" in early.response.send_message.await_args.args[0]
     await confirm(lobby, mafia[0], victim)
     assert lobby.turn.role is Role.MAFIA  # waits for the other one
     await confirm(lobby, mafia[1], victim)
-    assert any("chose" in str(c) for c in lobby.members[mafia[0]].send.await_args_list)
+    assert "chose" in lobby.channels.mafia_thread.send.await_args.args[0]
     await settle()
 
-    assert lobby.turn.role is Role.DOCTOR and doctor in dmed(lobby)
+    assert lobby.turn.role is Role.DOCTOR
     await confirm(lobby, doctor, civilians[1])
     await settle()
 
@@ -107,7 +112,6 @@ async def test_turns_go_mafia_doctor_detective(bot):
     assert (await asyncio.wait_for(night, 2)).killed == victim
     assert f"The Mafia killed <@{victim}>" in morning(lobby)
     assert speakers(lobby) == set(PEOPLE) - {victim}
-    assert "all roles" in lobby.members[victim].send.await_args.kwargs["content"]
     assert lobby.turn is None
 
 
@@ -121,7 +125,6 @@ async def test_doctor_saves_the_target(bot):
     await settle()
     await confirm(lobby, doctor, doctor)  # saves themself
     await settle()
-    await lobby.turn.close()
     lobby.turn.done.set()
 
     assert await asyncio.wait_for(night, 2) == NightResult(saved=doctor)
@@ -132,9 +135,17 @@ async def test_silent_night(bot):
     lobby = await started(bot, night_seconds=0)
     assert (await game_runner.play_night(bot, lobby)) == NightResult()
     assert "Nobody died" in morning(lobby) and lobby.game.phase is Phase.DAY
-    for user_id in ids(lobby, Role.MAFIA):
-        message = lobby.members[user_id].send.return_value
-        assert "Time's up" in message.edit.await_args.kwargs["content"]
+
+
+async def test_time_running_out_closes_an_open_choice(bot):
+    lobby = await started(bot, night_seconds=5)
+    night = asyncio.create_task(game_runner.play_night(bot, lobby))
+    await settle()
+    pressed = await open_choices(lobby, ids(lobby, Role.MAFIA)[0])
+    reply = pressed.original_response.return_value
+    await lobby.turn.close()
+    assert "Time's up" in reply.edit.await_args.kwargs["content"]
+    night.cancel()
 
 
 async def test_pick_without_confirm_does_not_count(bot):
@@ -182,31 +193,6 @@ async def test_eliminated_doctor_cannot_save(bot):
     with pytest.raises(GameError):
         lobby.game.night_action(doctor, victim)
     assert (await game_runner.play_night(bot, lobby)).killed == victim
-    lobby.members[doctor].send.assert_not_awaited()
-
-
-async def test_closed_dms_use_the_channel_button(bot):
-    lobby = await started(bot, night_seconds=5)
-    mafia, victim = ids(lobby, Role.MAFIA), ids(lobby, Role.CIVILIAN)[0]
-    for actor in mafia:
-        lobby.members[actor].send.side_effect = discord.Forbidden(MagicMock(status=403), "no")
-    status = AsyncMock()
-    lobby.channels.channel.send.return_value = status
-    night = asyncio.create_task(game_runner.play_night(bot, lobby))
-    for _ in range(200):
-        if status.edit.await_count:
-            break
-        await settle()
-    button = status.edit.await_args.kwargs["view"]
-
-    for actor in mafia:
-        pressed = await press(button, "Night action", actor)
-        view = pressed.response.send_message.await_args.kwargs["view"]
-        assert pressed.response.send_message.await_args.kwargs["ephemeral"]
-        await press(view, lobby.name(victim))
-        await press(view, "Confirm")
-    night.cancel()
-    assert set(lobby.game.mafia_votes.values()) == {victim}
 
 
 async def test_dead_mafia_leaves_thread(bot):

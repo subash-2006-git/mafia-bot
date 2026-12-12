@@ -5,6 +5,7 @@ import logging
 import discord
 
 from bot.engine import MAX_PLAYERS, MIN_PLAYERS
+from bot.services import ping_role
 from bot.services.game_runner import SetupError, start_game, start_rounds
 from bot.services.lobby import Lobby, LobbyError
 from bot.views.common import SafeView
@@ -13,12 +14,6 @@ from bot.views.theme import card, embed
 log = logging.getLogger(__name__)
 
 LOBBY_TIMEOUT = 15 * 60  # seconds without a button press
-
-
-DM_REMINDER = (
-    "📬 **Turn on your DMs** before the game starts: I send your role and your choices there.\n"
-    "Right-click (on a phone, tap) the server's name → **Privacy Settings** → "
-    "allow **Direct Messages**.")
 
 
 def player_list(lobby: Lobby) -> str:
@@ -81,7 +76,7 @@ class LobbyView(SafeView):
             await interaction.response.send_message(str(error), ephemeral=True)
             return
         await interaction.response.edit_message(embed=lobby_embed(self.lobby))
-        await interaction.followup.send(DM_REMINDER, ephemeral=True)
+        await ping_role.give(self.bot, self.lobby, interaction.user)
 
     @discord.ui.button(label="Leave", emoji="🚪", style=discord.ButtonStyle.secondary)
     async def leave(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -95,8 +90,9 @@ class LobbyView(SafeView):
             self.stop()
             await interaction.response.edit_message(
                 embed=closed_embed("Everyone left."), attachments=[], view=None)
-            return
-        await interaction.response.edit_message(embed=lobby_embed(self.lobby))
+        else:
+            await interaction.response.edit_message(embed=lobby_embed(self.lobby))
+        await ping_role.take(self.lobby, interaction.user.id)
 
     @discord.ui.button(label="Start", emoji="▶️", style=discord.ButtonStyle.primary)
     async def start(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -124,3 +120,4 @@ class LobbyView(SafeView):
         if self.bot.lobbies.is_current(self.lobby) and not self.lobby.started:
             self.bot.lobbies.remove(self.lobby)
             await close_message(self.lobby, "Closed after 15 minutes without activity.")
+            await ping_role.take_all(self.lobby)

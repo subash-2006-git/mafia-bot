@@ -12,7 +12,6 @@ class Target:
         self.id = id
         self.display_name = f"user{id}"
         self.voice = None
-        self.send = AsyncMock(return_value=AsyncMock())  # a DM
 
 
 def make_lobby_channel(permissions=None):

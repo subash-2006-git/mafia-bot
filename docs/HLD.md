@@ -17,12 +17,12 @@ The article leaves several points open. These are my defaults.
 |---|---|---|
 | Mafia count | 5-6 players: 1; 7-9: 2; 10-13: 3; 14-17: 4; 18-20: 5 | scaled (article needs 10+, uses 3) |
 | Doctor, Detective | one of each; the rest are Civilians | article |
-| Night order | Mafia, Doctor, Detective take turns from night 1, choosing by DM with a confirm step | my rule (changed) |
+| Night order | Mafia, Doctor, Detective take turns from night 1, choosing privately with a confirm step | my rule (changed) |
 | Turn length | 40s each (settable); the next starts once everyone in that role confirms. A dead role's turn still takes 10-25s | my rule |
 | Mafia kill | the most picked dies, a tie kills nobody (setting: all who vote must agree) | my rule |
 | Doctor | may save themself; no same target two nights running | my rule |
 | Detective | learns the chosen player's role | my rule |
-| Day | discuss, then every living player votes for anyone else or skips, by DM | my rule (no nominations) |
+| Day | every living player votes privately for anyone else or skips, while discussing | my rule (no nominations) |
 | Who is eliminated | most votes; a tie or skip on top eliminates nobody (setting: one revote between the tied) | my rule |
 | Dead players | cannot speak, role stays hidden (setting: reveal), can privately view all roles | article |
 | Win | town: all mafia dead. Mafia: living mafia >= living others | parity is my reading of "majority" |
@@ -36,9 +36,9 @@ The article leaves several points open. These are my defaults.
 ## How a game looks in Discord
 1. `/mafia create` posts a lobby with Join, Leave and Start buttons.
 2. The bot creates a temporary game channel and a private mafia thread. Non-players can read the channel but not write.
-3. Each player gets their role by DM. If someone's DMs are closed, the channel also gets private **My role**, **Night action** and **Vote** buttons for everyone.
-4. **Night:** chat is locked. The Mafia, Doctor and Detective choose from a grid of player buttons in turn; the channel says whose turn it is, and the morning says who was killed or saved.
-5. **Day:** chat opens for discussion, then each living player votes by DM. Eliminated players lose chat access and get all roles by DM.
+3. Players who join get the **Mafia Ping** role until the game ends. **My role** shows each player their role privately; no DMs are used.
+4. **Night:** chat is locked. The Mafia, Doctor and Detective take turns pressing **Night action** and choosing from a private button grid; Mafia picks are shared in their thread.
+5. **Day:** chat opens with a **Vote** button. Discussion and voting share one window, which ends early once everyone has voted.
 6. End: winner and all roles are revealed, stats saved, the channel is kept and becomes admin-only after a delay.
 
 ## Layout and components (build order)

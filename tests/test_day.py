@@ -1,7 +1,6 @@
 import asyncio
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
-import discord
 import pytest
 from fakes import hidden, make_lobby_channel, text_of
 
@@ -58,13 +57,20 @@ async def press(view, label, user_id=0):
     return mock
 
 
-def ballot(lobby, voter):
-    return [c.kwargs["view"] for c in lobby.members[voter].send.await_args_list
-            if "view" in c.kwargs][-1]
+def vote_button(lobby):
+    return [c.kwargs["view"] for c in lobby.channels.channel.send.await_args_list
+            if c.kwargs.get("view") is not None
+            and c.kwargs["view"].children[0].label == "Vote"][-1]
+
+
+async def ballot(lobby, voter):
+    pressed = await press(vote_button(lobby), "Vote", voter)
+    assert pressed.response.send_message.await_args.kwargs["ephemeral"]
+    return pressed.response.send_message.await_args.kwargs["view"]
 
 
 async def cast(lobby, voter, choice):
-    view = ballot(lobby, voter)
+    view = await ballot(lobby, voter)
     await press(view, "Skip" if choice is None else lobby.name(choice))
     await press(view, "Confirm")
 
@@ -81,14 +87,15 @@ def test_discussion_grows_with_players(living, seconds):
     assert game_runner.discussion_time(90, living) == seconds
 
 
-async def test_vote_by_dm_eliminates(bot):
-    lobby = await started(bot, discussion_seconds=0, vote_seconds=5, reveal_roles=True)
+async def test_voting_is_open_as_soon_as_the_day_starts(bot):
+    lobby = await started(bot, discussion_seconds=30, vote_seconds=5, reveal_roles=True)
     day = await open_day(bot, lobby)
-    labels = [b.label for b in ballot(lobby, 100).children]
+    assert "Day 1" in sent(lobby) and lobby.game.phase is Phase.VOTE
+    labels = [b.label for b in (await ballot(lobby, 100)).children]
     assert "Skip" in labels and lobby.name(100) not in labels and len(labels) == 7
     for voter in PEOPLE:
         await cast(lobby, voter, 101 if voter != 101 else None)
-    await asyncio.wait_for(day, 2)  # everyone voted, so it ends early
+    await asyncio.wait_for(day, 2)  # everyone voted, so nobody waits out the timer
 
     assert not lobby.game.players[101].alive
     assert lobby.channels.overwrites[lobby.members[101]].send_messages is False
@@ -97,30 +104,14 @@ async def test_vote_by_dm_eliminates(bot):
 
 
 async def test_revote_then_nobody(bot):
-    lobby = await started(bot, discussion_seconds=0, vote_seconds=1,
+    lobby = await started(bot, discussion_seconds=1, vote_seconds=1,
                           tie_rule=TieRule.REVOTE)
     day = await open_day(bot, lobby)
     await cast(lobby, 100, 101)
     await cast(lobby, 101, 100)
-    await asyncio.wait_for(day, 5)
+    await asyncio.wait_for(day, 6)
     assert "One more vote" in sent(lobby) and "Nobody is eliminated" in sent(lobby)
     assert len(lobby.game.living()) == 7 and lobby.game.phase is Phase.NIGHT
-
-
-async def test_closed_dms_vote_with_the_button(bot):
-    lobby = await started(bot, discussion_seconds=0, vote_seconds=1)
-    lobby.members[100].send.side_effect = discord.Forbidden(MagicMock(status=403), "no")
-    status = AsyncMock()
-    lobby.channels.channel.send.return_value = status
-    day = await open_day(bot, lobby)
-    button = next(c.kwargs["view"] for c in status.edit.await_args_list
-                  if c.kwargs.get("view") is not None)
-    pressed = await press(button, "Vote", 100)
-    view = pressed.response.send_message.await_args.kwargs["view"]
-    await press(view, lobby.name(101))
-    await press(view, "Confirm")
-    assert lobby.game.ballots == {100: 101}
-    await asyncio.wait_for(day, 3)
 
 
 async def test_finish_saves_and_hides_the_channel(bot, monkeypatch):

@@ -18,6 +18,7 @@ def interaction_for(bot, user_id, *, manage_guild=False):
     interaction.guild_id = GUILD
     interaction.channel_id = 50
     interaction.user.id = user_id
+    interaction.user.guild.roles = []  # a plain list, as in discord.py
     interaction.permissions.manage_guild = manage_guild
     if not hasattr(bot, "test_channel"):
         bot.test_channel = make_lobby_channel()
@@ -148,13 +149,52 @@ async def test_timeout_closes_only_an_open_lobby(bot):
     assert bot.lobbies.get(GUILD) is other
 
 
-async def test_everyone_who_joins_is_asked_to_open_dms(bot):
-    host = await run(bot, "create", 100)
-    lobby = bot.lobbies.get(GUILD)
-    joiner = await press(bot, lobby.view, "Join", 101)
-    for interaction in (host, joiner):
-        call = interaction.followup.send.await_args
-        assert "Turn on your DMs" in call.args[0] and call.kwargs["ephemeral"]
+def member_of(guild, user_id):
+    member = AsyncMock()
+    member.id, member.guild = user_id, guild
+    return member
 
-    again = await press(bot, lobby.view, "Join", 101)  # refused, so no reminder
-    again.followup.send.assert_not_awaited()
+
+async def test_ping_role_lasts_as_long_as_the_game(bot):
+    role = MagicMock()
+    role.name = "Mafia Ping"
+    guild = MagicMock(roles=[])
+    guild.create_role = AsyncMock(return_value=role)
+    host, friend = member_of(guild, 100), member_of(guild, 101)
+
+    interaction = interaction_for(bot, 100)
+    interaction.user = host
+    await bot.mafia.get_command("create").callback(interaction)
+    lobby = bot.lobbies.get(GUILD)
+    host.add_roles.assert_awaited_once_with(role, reason="Joined a Mafia game")
+    guild.create_role.assert_awaited_once()
+    guild.roles.append(role)  # it exists now, so it isn't made twice
+
+    async def click(label):
+        click_ = interaction_for(bot, 101)
+        click_.user = friend
+        await next(b for b in lobby.view.children if b.label == label).callback(click_)
+
+    await click("Join")
+    friend.add_roles.assert_awaited_once()
+    guild.create_role.assert_awaited_once()
+    await click("Leave")
+    friend.remove_roles.assert_awaited_once()
+    host.remove_roles.assert_not_awaited()
+
+    await click("Join")
+    cancel = interaction_for(bot, 100)
+    cancel.user = host
+    await bot.mafia.get_command("cancel").callback(cancel)
+    host.remove_roles.assert_awaited_once()
+    assert friend.remove_roles.await_count == 2 and lobby.pinged == {}
+
+
+async def test_no_permission_for_the_role_does_not_stop_joining(bot):
+    lobby = await open_lobby(bot)
+    joiner = interaction_for(bot, 101)
+    joiner.user.guild.roles = []
+    joiner.user.guild.create_role = AsyncMock(
+        side_effect=discord.Forbidden(MagicMock(status=403), "no"))
+    await next(b for b in lobby.view.children if b.label == "Join").callback(joiner)
+    assert lobby.players == [100, 101] and lobby.pinged.get(101) is None

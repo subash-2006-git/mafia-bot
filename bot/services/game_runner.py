@@ -13,11 +13,10 @@ from bot.services.channels import (create_game_channels, missing_permissions,
 from bot.services.lobby import Lobby
 from bot.services.fake_players import fake_actions, fake_votes
 from bot.views.day import DayVote, safe_name, vote_status
-from bot.services.dm import send_dm
+from bot.services import ping_role
 from bot.views.night import TURNS, WAITING, NightTurn
-from bot.views.picker import FallbackView
-from bot.views.role import (RoleView, all_roles, intro_card, report_closed_dms,
-                            send_roles)
+from bot.views.picker import ActionView
+from bot.views.role import RoleView, intro_card
 from bot.views.theme import ROLE_EMOJI, card, embed
 
 log = logging.getLogger(__name__)
@@ -72,7 +71,6 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
         return False
 
     lobby.settings, lobby.members = settings, members
-    lobby.server = lobby_channel.guild.name
     lobby.voice_channel_id, voice_note = choose_voice(lobby, lobby_channel.guild)
     lobby.game = Game(lobby.players, settings.rules())
     mafia = [members[p.id] for p in lobby.game.living(Role.MAFIA) if p.id in members]
@@ -82,9 +80,7 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
             lobby.guild_id, lobby.channels.channel.id, lobby.host_id,
             {p.id: p.role for p in lobby.game.players.values()})
     if bot.lobbies.is_current(lobby):
-        await send_roles(lobby)
-        await lobby.channels.channel.send(
-            **intro_card(lobby), view=RoleView(bot, lobby) if lobby.dm_failed else None)
+        await lobby.channels.channel.send(**intro_card(lobby), view=RoleView(bot, lobby))
         if voice_note:
             await lobby.channels.channel.send(voice_note)
     if not bot.lobbies.is_current(lobby):
@@ -152,28 +148,30 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
         await channels.mafia_thread.send(f"You are the Mafia: {team}. Get to know each other.")
 
     title = f"🌙 Night {game.round}"
-    status = await channels.channel.send(**card("night", title, WAITING[Role.MAFIA]))
-    button = None
+    seconds = lobby.settings.night_seconds
+    button = ActionView("Night action", "🌙", lambda: lobby.turn)
+    status = None
     for role in TURNS:
-        if role is not TURNS[0]:
-            await status.edit(embed=embed("night", title, WAITING[role]))
-        seconds = lobby.settings.night_seconds
-        if not game.living(role):
+        deadline = _deadline(seconds)
+        text = (f"{WAITING[role]}\n👇 If that's you, press **Night action**.\n"
+                f"⏳ This turn ends {deadline}.")
+        turn = None
+        if game.living(role):
+            turn = lobby.turn = NightTurn(bot, lobby, role, deadline)
+        if status is None:
+            status = await channels.channel.send(**card("night", title, text), view=button)
+        else:
+            await status.edit(embed=embed("night", title, text))
+        if turn is None:
             await asyncio.sleep(min(seconds, random.uniform(*DEAD_TURN_SECONDS)))
             continue
-        turn = lobby.turn = NightTurn(bot, lobby, role, _deadline(seconds))
         fake_actions(lobby, role)
         turn.check()
-        await turn.deliver()
-        if lobby.dm_failed and button is None:
-            button = FallbackView("Night action", "🌙", lambda: lobby.turn)
-            await status.edit(view=button)
         await _wait(turn.done, seconds)
         await turn.close()
-    lobby.turn = None
-    if button is not None:
-        button.stop()
-        await status.edit(view=None)
+        lobby.turn = None
+    button.stop()
+    await status.edit(view=None)
 
     result = game.resolve_night()
     if result.killed is not None:
@@ -214,50 +212,44 @@ def discussion_time(base: int, living: int) -> int:
 
 
 async def play_day(bot, lobby: Lobby) -> None:
-    """Discussion, then the vote. Ends in night or a finished game."""
+    """Discussion and voting share one window. Ends in night or a finished game."""
     game, channel = lobby.game, lobby.channels.channel
-    seconds = discussion_time(lobby.settings.discussion_seconds, len(game.living()))
-    await channel.send(**card(
-        "day", f"☀️ Day {game.round}",
-        f"💬 Discuss in chat or voice.\n⏳ Voting starts {_deadline(seconds)}."))
-    await asyncio.sleep(seconds)
+    seconds = (discussion_time(lobby.settings.discussion_seconds, len(game.living()))
+               + lobby.settings.vote_seconds)
+    day = game.round
     game.start_vote()
-    result = await hold_vote(bot, lobby)
+    result = await hold_vote(
+        bot, lobby, "day", f"☀️ Day {day}",
+        "💬 Discuss in chat or voice, and press **Vote** when you've decided.", seconds)
     if result.revote:
         tied = " and ".join(lobby.mention(n) for n in game.nominees)
-        await channel.send(**card("vote", "🔁 Revote", f"A tie between {tied}. One more vote."))
-        await hold_vote(bot, lobby)
+        await hold_vote(bot, lobby, "vote", "🔁 Revote",
+                        f"A tie between {tied}. One more vote.", lobby.settings.vote_seconds)
 
 
-async def hold_vote(bot, lobby: Lobby) -> VoteResult:
+async def hold_vote(bot, lobby: Lobby, moment: str, title: str, intro: str,
+                    seconds: int) -> VoteResult:
     game, channel = lobby.game, lobby.channels.channel
-    seconds = lobby.settings.vote_seconds
     deadline = _deadline(seconds)
-    where = "Press **Vote** or check your DMs." if lobby.dm_failed else "Check your DMs."
-    header = f"📬 {where}\n⏳ Voting ends {deadline}."
+    header = f"{intro}\n⏳ Voting ends {deadline}."
     status = None
 
     async def show_count(_choice=None) -> None:
         if status is not None:
-            await status.edit(embed=embed("vote", "⚖️ Vote", f"{header}\n{vote_status(lobby)}"))
+            await status.edit(embed=embed(moment, title, f"{header}\n{vote_status(lobby)}"))
 
     vote = lobby.vote = DayVote(bot, lobby, deadline, show_count)
     fake_votes(lobby)
+    button = ActionView("Vote", "⚖️", lambda: lobby.vote)
     status = await channel.send(
-        **card("vote", "⚖️ Vote", f"{header}\n{vote_status(lobby)}"))
-    await vote.deliver()
-    button = None
-    if lobby.dm_failed:
-        button = FallbackView("Vote", "⚖️", lambda: lobby.vote)
-        await status.edit(view=button)
+        **card(moment, title, f"{header}\n{vote_status(lobby)}"), view=button)
     if game.all_voted():
         vote.done.set()
     await _wait(vote.done, seconds)
     await vote.close()
     lobby.vote = None
-    if button is not None:
-        button.stop()
-        await status.edit(view=None)
+    button.stop()
+    await status.edit(view=None)
 
     ballots = dict(game.ballots)
     result = game.resolve_vote()
@@ -286,11 +278,6 @@ async def bury(bot, lobby: Lobby, user_id: int) -> None:
     living = {p.id for p in game.living()}
     await set_speakers(channels, lobby.members, chat=living, thread=living)
     await mute(bot, lobby, dead(lobby))
-    if user_id in lobby.members and await send_dm(
-            lobby.members[user_id],
-            content=f"**{lobby.server}** · 💀 You're out. You can see all roles now; "
-                    f"keep them secret.\n{all_roles(lobby)}") is None:
-        await report_closed_dms(bot, lobby)
 
 
 def revealed_role(lobby: Lobby, user_id: int) -> str:
@@ -313,6 +300,7 @@ async def finish_game(bot, lobby: Lobby) -> None:
     await bot.repo.finish_game(game_id, game.winner, [p.id for p in game.living()])
     bot.lobbies.remove(lobby)
     await bot.voice.release(lobby.guild_id)
+    await ping_role.take_all(lobby)
     bot.schedule_archive(channels.channel, HIDE_AFTER_SECONDS)
     everyone = set(lobby.members)
     await set_speakers(channels, lobby.members, chat=everyone, thread=everyone)

@@ -52,6 +52,7 @@ async def test_start_creates_channel_and_thread(bot):
 
     assert lobby.game_id == 7
     game_channel.send.assert_awaited_once()
+    assert game_channel.send.await_args.kwargs["view"] is not None  # "My role"
 
 
 async def test_overwrites_keep_visibility_and_stay_within_bot_permissions():

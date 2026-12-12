@@ -15,6 +15,7 @@ from bot.services.channels import archive_channel
 from bot.services.errors import tell_user
 from bot.services.health import start_health_server
 from bot.services.lobby import LobbyManager
+from bot.services.ping_role import take_all as remove_ping_roles
 from bot.services.voice import VoiceControl
 
 log = logging.getLogger(__name__)
@@ -107,6 +108,7 @@ class MafiaBot(commands.Bot):
         for lobby in self.lobbies.all():
             if lobby.task is not None:
                 lobby.task.cancel()
+            await remove_ping_roles(lobby)
         await super().close()
         if self.repo.pool is not None:
             await self.repo.pool.close()

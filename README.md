@@ -63,15 +63,17 @@ each command twice.
 
 ## How a round goes
 
-1. Everyone gets their role by DM.
-2. **Night:** the Mafia, then the Doctor, then the Detective choose by DM. Pick a name,
-   then **Confirm**. Each turn lasts up to 40 seconds.
-3. **Day:** talk in the game channel or voice. Discussion lasts 90 seconds for five
-   players, plus 15 seconds for each extra living player.
-4. **Vote:** every living player picks someone, or Skip, by DM. Most votes is out.
+Everything private happens in the game channel as replies only you can see. No DMs.
 
-Players need DMs from server members turned on (server menu, **Privacy Settings**).
-If someone's are closed, the game channel shows private buttons instead.
+1. Press **My role** to see your role.
+2. **Night:** the Mafia, then the Doctor, then the Detective press **Night action**.
+   Pick a name, then **Confirm**. Each turn lasts up to 40 seconds.
+3. **Day:** talk, and press **Vote** whenever you've decided (or Skip). Most votes is
+   out. The day lasts 90 seconds for five players, plus 15 for each extra living
+   player, plus 60, and ends early once everyone has voted.
+
+Everyone in a lobby or game has the **Mafia Ping** role until it ends. The bot
+creates the role if needed; keep it below the bot's own role.
 
 ## Voice
 

@@ -1,11 +1,14 @@
-"""The night, one role at a time: each gets a button grid to choose from."""
+"""The night, one role at a time: each chooses from a private button grid."""
+
+import logging
 
 import discord
 
 from bot.engine import Phase, Role
-from bot.services.dm import send_dm
 from bot.services.fake_players import fake_actions
 from bot.views.picker import Decision, Picker
+
+log = logging.getLogger(__name__)
 
 TURNS = (Role.MAFIA, Role.DOCTOR, Role.DETECTIVE)
 PROMPTS = {
@@ -74,12 +77,13 @@ class NightTurn(Decision):
             self.done.set()
 
     async def tell_team(self, user_id: int, target: int) -> None:
-        """Mafia hear what each teammate chose."""
-        if self.role is not Role.MAFIA:
+        """Mafia see each other's choices in their private thread."""
+        if self.role is not Role.MAFIA or len(self.actors()) < 2:
             return
         lobby = self.lobby
-        text = (f"**{lobby.server}** · 🔪 {discord.utils.escape_markdown(lobby.name(user_id))} "
-                f"chose **{discord.utils.escape_markdown(lobby.name(target))}**.")
-        for teammate in self.actors():
-            if teammate != user_id and teammate in lobby.members:
-                await send_dm(lobby.members[teammate], content=text)
+        try:
+            await lobby.channels.mafia_thread.send(
+                f"🔪 {discord.utils.escape_markdown(lobby.name(user_id))} chose "
+                f"**{discord.utils.escape_markdown(lobby.name(target))}**.")
+        except discord.HTTPException as error:
+            log.warning("Could not tell the Mafia about a choice: %s", error)

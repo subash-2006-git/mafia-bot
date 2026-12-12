@@ -13,8 +13,9 @@ HELP_TEXT = (
     "💉 **Doctor** saves one player each night, themself included.\n"
     "🔍 **Detective** learns one player's role each night.\n"
     "🧑‍🌾 **Civilians** discuss by day. The town wins when all Mafia are gone.\n\n"
-    "📬 I DM you your role. At night the Mafia, Doctor and Detective choose in turn by DM; "
-    "after the discussion everyone votes by DM. Pick a name, then press **Confirm**."
+    "👇 Press **My role** to see your role. At night the Mafia, Doctor and Detective press "
+    "**Night action** in turn; by day everyone presses **Vote**. Only you see what you pick. "
+    "Choose a name, then **Confirm**."
 )
 
 

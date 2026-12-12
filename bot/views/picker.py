@@ -1,4 +1,4 @@
-"""A grid of player buttons with a confirm step, sent by DM or as a private reply."""
+"""A grid of player buttons with a confirm step, shown only to whoever asked."""
 
 import asyncio
 from typing import Awaitable, Callable
@@ -6,9 +6,7 @@ from typing import Awaitable, Callable
 import discord
 
 from bot.engine import GameError, Phase
-from bot.services.dm import send_dm
 from bot.views.common import SafeView
-from bot.views.role import report_closed_dms
 
 OVER = "That part of the game is over."
 
@@ -114,10 +112,6 @@ class Decision:
         self.open = True
         self.views: list[Picker] = []
 
-    def actors(self) -> list[int]:
-        """Who has to choose."""
-        raise NotImplementedError
-
     def picker(self, user_id: int) -> Picker:
         raise NotImplementedError
 
@@ -135,23 +129,8 @@ class Decision:
             return "You've already chosen."
         return None
 
-    async def deliver(self) -> None:
-        """DM each real player who has to choose."""
-        async def one(user_id: int) -> None:
-            view = self.picker(user_id)
-            view.message = await send_dm(
-                self.lobby.members[user_id],
-                content=f"**{self.lobby.server}** · {view.prompt}", view=view)
-            if view.message is None:
-                view.stop()
-                await report_closed_dms(self.bot, self.lobby)
-            else:
-                self.views.append(view)
-
-        await asyncio.gather(*(one(uid) for uid in self.actors() if uid in self.lobby.members))
-
     async def offer(self, interaction: discord.Interaction) -> None:
-        """The same choice as a private reply, for players whose DMs are closed."""
+        """Show the presser their choices; only they can see them."""
         refusal = self.refusal(interaction.user.id)
         if refusal:
             await interaction.response.send_message(refusal, ephemeral=True)
@@ -167,7 +146,7 @@ class Decision:
             await view.expire()
 
 
-class FallbackView(SafeView):
+class ActionView(SafeView):
     """A channel button that opens whatever the presser has to choose right now."""
 
     def __init__(self, label: str, emoji: str, current: Callable[[], Decision | None]) -> None:
