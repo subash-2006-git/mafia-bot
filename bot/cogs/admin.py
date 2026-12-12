@@ -1,0 +1,70 @@
+"""/mafia settings."""
+
+from dataclasses import replace
+
+import discord
+from discord import app_commands
+from discord.app_commands import Choice, Range
+from discord.ext import commands
+
+from bot.db.repo import DatabaseUnavailable, Settings
+from bot.engine import MafiaRule, TieRule
+
+TIE_TEXT = {TieRule.NO_ELIMINATION: "nobody is eliminated", TieRule.REVOTE: "one more vote"}
+MAFIA_TEXT = {MafiaRule.UNANIMOUS: "all who vote must agree",
+              MafiaRule.MAJORITY: "majority of those who vote"}
+
+
+def settings_embed(settings: Settings, title: str) -> discord.Embed:
+    return discord.Embed(title=title, description="\n".join((
+        f"**Discussion:** {settings.discussion_seconds}s",
+        f"**Voting:** {settings.vote_seconds}s",
+        f"**Night:** {settings.night_seconds}s",
+        f"**Tie or no majority:** {TIE_TEXT[settings.tie_rule]}",
+        f"**Mafia kill:** {MAFIA_TEXT[settings.mafia_rule]}",
+        f"**Reveal a dead player's role:** {'yes' if settings.reveal_roles else 'no'}")))
+
+
+@app_commands.command(name="settings", description="Show or change the game settings")
+@app_commands.describe(
+    discussion="Discussion time in seconds", vote="Voting time in seconds",
+    night="Night time in seconds", tie="What happens on a tie or no majority",
+    mafia_vote="How the mafia agree on a kill", reveal_roles="Show a dead player's role")
+@app_commands.choices(
+    tie=[Choice(name=text, value=rule.value) for rule, text in TIE_TEXT.items()],
+    mafia_vote=[Choice(name=text, value=rule.value) for rule, text in MAFIA_TEXT.items()])
+async def settings_command(
+        interaction: discord.Interaction,
+        discussion: Range[int, 30, 900] | None = None,
+        vote: Range[int, 15, 300] | None = None,
+        night: Range[int, 15, 300] | None = None,
+        tie: Choice[str] | None = None,
+        mafia_vote: Choice[str] | None = None,
+        reveal_roles: bool | None = None) -> None:
+    if not interaction.permissions.manage_guild:
+        await interaction.response.send_message(
+            "You need the Manage Server permission to use this.", ephemeral=True)
+        return
+    changes = {name: value for name, value in (
+        ("discussion_seconds", discussion), ("vote_seconds", vote), ("night_seconds", night),
+        ("tie_rule", TieRule(tie.value) if tie else None),
+        ("mafia_rule", MafiaRule(mafia_vote.value) if mafia_vote else None),
+        ("reveal_roles", reveal_roles)) if value is not None}
+
+    repo = interaction.client.repo
+    await interaction.response.defer(ephemeral=True)
+    try:
+        settings = replace(await repo.load_settings(interaction.guild_id), **changes)
+        if changes:
+            await repo.save_settings(interaction.guild_id, settings)
+    except DatabaseUnavailable:
+        await interaction.followup.send(
+            "The database can't be reached, so settings can't be shown or saved.",
+            ephemeral=True)
+        return
+    title = "Saved. Applies from the next game." if changes else "Mafia settings"
+    await interaction.followup.send(embed=settings_embed(settings, title), ephemeral=True)
+
+
+async def setup(bot: commands.Bot) -> None:
+    bot.mafia.add_command(settings_command)

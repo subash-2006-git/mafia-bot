@@ -1,0 +1,78 @@
+"""Against the real database, inside a throwaway schema. Skipped without .env."""
+
+import secrets
+from pathlib import Path
+
+import pytest
+from dotenv import dotenv_values
+
+from bot.db.migrate import migrate
+from bot.db.pool import create_pool
+from bot.db.repo import LeaderboardEntry, PlayerStats, Repository, Settings
+from bot.engine import MafiaRule, Role, Team, TieRule
+
+ENV = dotenv_values(Path(__file__).resolve().parent.parent / ".env")
+# The direct URL: the pooled one does not allow setting search_path.
+DSN = ENV.get("DATABASE_URL_UNPOOLED")
+
+pytestmark = pytest.mark.skipif(not DSN, reason="DATABASE_URL_UNPOOLED not set")
+
+ROLES = {1: Role.MAFIA, 2: Role.DOCTOR, 3: Role.DETECTIVE, 4: Role.CIVILIAN, 5: Role.CIVILIAN}
+
+
+@pytest.fixture
+async def repo():
+    schema = f"mafia_test_{secrets.token_hex(6)}"
+    admin = await create_pool(DSN)
+    await admin.execute(f"CREATE SCHEMA {schema}")
+    try:
+        # Neon ignores search_path as a startup setting, so set it on every checkout.
+        pool = await create_pool(
+            DSN, setup=lambda conn: conn.execute(f"SET search_path TO {schema}"))
+        try:
+            # Never write outside the throwaway schema.
+            assert await pool.fetchval("SELECT current_schema()") == schema
+            assert await migrate(pool) == ["001_init.sql"]
+            assert await migrate(pool) == []
+            yield Repository(pool)
+        finally:
+            await pool.close()
+    finally:
+        await admin.execute(f"DROP SCHEMA {schema} CASCADE")
+        await admin.close()
+
+
+async def test_settings(repo):
+    assert await repo.get_settings(10) == Settings()
+    custom = Settings(120, 30, 45, TieRule.REVOTE, MafiaRule.MAJORITY, True)
+    await repo.save_settings(10, custom)
+    assert await repo.get_settings(10) == custom
+    await repo.save_settings(10, Settings())
+    assert await repo.get_settings(10) == Settings()
+    assert await repo.get_settings(11) == Settings()
+
+
+async def test_finished_games_count(repo):
+    first = await repo.record_start(10, 100, 1, ROLES)
+    assert await repo.finish_game(first, Team.MAFIA, [1, 2]) is True
+    assert await repo.finish_game(first, Team.TOWN, []) is False  # already finished
+    second = await repo.record_start(10, 101, 1, ROLES)
+    await repo.finish_game(second, Team.TOWN, [2, 3, 4])
+
+    assert await repo.stats(10, 1) == PlayerStats(2, 1, 1, 2, 1)
+    assert await repo.stats(10, 2) == PlayerStats(2, 1, 2, 0, 0)
+    assert await repo.stats(10, 99) == PlayerStats()
+    assert await repo.stats(11, 1) == PlayerStats()  # other server
+    assert await repo.leaderboard(10, limit=2) == [
+        LeaderboardEntry(1, 1, 2), LeaderboardEntry(2, 1, 2)]
+    assert await repo.leaderboard(11) == []
+
+
+async def test_cancelled_games_do_not_count(repo):
+    game = await repo.record_start(10, 100, 1, ROLES)
+    await repo.cancel_game(game)
+    await repo.record_start(11, 200, 1, ROLES)
+    assert await repo.cancel_unfinished() == [(11, 200)]
+    assert await repo.cancel_unfinished() == []
+    assert await repo.finish_game(game, Team.TOWN, []) is False
+    assert await repo.stats(10, 1) == PlayerStats()

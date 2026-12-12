@@ -1,0 +1,34 @@
+"""Stand-ins for the Discord server and channels."""
+
+from unittest.mock import AsyncMock, MagicMock
+
+import discord
+
+
+class Target:
+    """A hashable role or member."""
+
+    def __init__(self, id):
+        self.id = id
+        self.display_name = f"user{id}"
+
+
+def make_lobby_channel(permissions=None):
+    guild = MagicMock()
+    guild.me = Target(999)
+    guild.default_role = Target(1)
+    guild.fetch_member = AsyncMock(side_effect=Target)
+
+    game_channel = AsyncMock()
+    game_channel.id = 500
+    game_channel.mention = "<#500>"
+    game_channel.create_thread.return_value = AsyncMock()
+    guild.create_text_channel = AsyncMock(return_value=game_channel)
+
+    channel = MagicMock(spec=discord.TextChannel)
+    channel.guild = guild
+    channel.category = None
+    channel.overwrites = {}
+    channel.permissions_for.return_value = (
+        permissions if permissions is not None else discord.Permissions.all())
+    return channel

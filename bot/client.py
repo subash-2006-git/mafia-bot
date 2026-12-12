@@ -1,0 +1,130 @@
+"""The bot class: intents, cog loading and command sync."""
+
+import asyncio
+import logging
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from bot.config import Config
+from bot.db.pool import create_pool
+from bot.db.repo import Repository
+from bot.services.channels import delete_channel
+from bot.services.errors import tell_user
+from bot.services.lobby import LobbyManager
+
+log = logging.getLogger(__name__)
+
+# How long a view gets to answer a button press before we assume nothing is listening.
+STALE_AFTER_SECONDS = 1.5
+
+EXTENSIONS = ("bot.cogs.general", "bot.cogs.lobby",
+              "bot.cogs.testing",
+              "bot.cogs.admin", "bot.cogs.stats")
+
+
+class MafiaBot(commands.Bot):
+    def __init__(self, config: Config, *, sync_global: bool = False) -> None:
+        intents = discord.Intents.none()
+        intents.guilds = True
+        super().__init__(
+            # Slash commands only; a mention prefix needs no message content intent.
+            command_prefix=commands.when_mentioned,
+            help_command=None,
+            intents=intents,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        self.config = config
+        self.sync_global = sync_global
+        self.repo = Repository(None)
+        self.lobbies = LobbyManager()
+        self.pending_deletes: dict = {}  # finished game channels -> task
+        # Extensions add their subcommands to this group.
+        self.mafia = app_commands.Group(name="mafia", description="Play Mafia", guild_only=True)
+        self.tree.add_command(self.mafia)
+        self.tree.error(self.on_command_error_reply)
+
+    async def setup_hook(self) -> None:
+        await self.connect_database()
+        await self.clean_up_unfinished()
+        for extension in EXTENSIONS:
+            await self.load_extension(extension)
+        await self.sync_commands()
+
+    async def connect_database(self) -> None:
+        if not self.config.database_url:
+            log.warning("DATABASE_URL is not set: stats and saved settings are off.")
+            return
+        try:
+            self.repo = Repository(await create_pool(self.config.database_url))
+        except ValueError:
+            # The message could contain the URL, so it is not logged.
+            log.error("DATABASE_URL is not a valid Postgres URL: stats and settings are off.")
+
+    def schedule_delete(self, channel: discord.TextChannel, delay: float) -> None:
+        async def later() -> None:
+            await asyncio.sleep(delay)
+            await delete_channel(channel)
+            self.pending_deletes.pop(channel, None)
+
+        self.pending_deletes[channel] = asyncio.create_task(later())
+
+    async def close(self) -> None:
+        # Shutting down: delete finished channels now rather than leaving them behind.
+        for channel, task in list(self.pending_deletes.items()):
+            task.cancel()
+            await delete_channel(channel)
+        self.pending_deletes.clear()
+        for lobby in self.lobbies.all():
+            if lobby.task is not None:
+                lobby.task.cancel()
+        await super().close()
+        if self.repo.pool is not None:
+            await self.repo.pool.close()
+            self.repo = Repository(None)
+
+    async def clean_up_unfinished(self) -> None:
+        """Games live in memory, so any still marked active died with the last run."""
+        for guild_id, channel_id in await self.repo.cancel_unfinished():
+            try:
+                channel = await self.fetch_channel(channel_id)
+            except discord.NotFound:
+                continue
+            except discord.HTTPException as error:
+                log.warning("Could not reach old game channel %s: %s", channel_id, error)
+                continue
+            await delete_channel(channel)
+            log.info("Removed a leftover game channel in server %s", guild_id)
+
+    async def on_command_error_reply(self, interaction: discord.Interaction,
+                                     error: app_commands.AppCommandError) -> None:
+        log.error("Command failed", exc_info=error)
+        await tell_user(interaction, "Something went wrong. Please try again.")
+
+    async def on_interaction(self, interaction: discord.Interaction) -> None:
+        """Answer buttons left over from before a restart, which no view handles."""
+        if interaction.type is not discord.InteractionType.component:
+            return
+        await asyncio.sleep(STALE_AFTER_SECONDS)
+        if not interaction.response.is_done():
+            await tell_user(interaction, "This game is over. Start a new one with /mafia create.")
+
+    async def sync_commands(self) -> None:
+        """Global sync only on request; otherwise sync to the test server, if set."""
+        if self.sync_global:
+            synced = await self.tree.sync()
+            log.info("Synced %d command(s) globally", len(synced))
+        elif self.config.dev_guild_id:
+            guild = discord.Object(id=self.config.dev_guild_id)
+            self.tree.copy_global_to(guild=guild)
+            try:
+                synced = await self.tree.sync(guild=guild)
+            except discord.Forbidden:
+                log.error("Cannot sync to DEV_GUILD_ID. Invite the bot to that server with the "
+                          "applications.commands scope.")
+                return
+            log.info("Synced %d command(s) to test server %s", len(synced), guild.id)
+
+    async def on_ready(self) -> None:
+        log.info("Logged in as %s (%d server(s))", self.user, len(self.guilds))

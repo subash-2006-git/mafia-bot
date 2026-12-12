@@ -1,0 +1,87 @@
+# Mafia bot
+
+A Discord bot that narrates the party game Mafia for 5 to 20 players, based on
+[this guide](https://www.kqed.org/pop/10178/how-to-play-mafia-an-in-depth-guide-to-the-perfect-holiday-game).
+The design and the rule choices are in [docs/HLD.md](docs/HLD.md).
+
+## Setup
+
+Needs Python 3.11 and a [Neon](https://neon.tech) database (optional: without one,
+games work but settings and stats don't).
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+Copy-Item .env.example .env   # only if you don't have a .env yet
+.venv\Scripts\python -m bot.db.migrate
+```
+
+Fill in `.env`:
+
+| Name | Value |
+|---|---|
+| `DISCORD_TOKEN` | Developer Portal, your application, **Bot** |
+| `DEV_GUILD_ID` | Optional test server ID: commands appear there at once, and `/mafia-fill` is enabled |
+| `DATABASE_URL` | Neon **pooled** connection string |
+| `DATABASE_URL_UNPOOLED` | Neon direct connection string, for migrations and tests |
+
+No privileged intents are needed.
+
+## Invite
+
+Replace `YOUR_APPLICATION_ID`:
+
+```
+https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&scope=bot+applications.commands&permissions=361045773328
+```
+
+That grants: View Channels, Send Messages, Embed Links, Read Message History,
+Manage Channels, Manage Roles, Create Private Threads, Send Messages in Threads
+and Manage Threads.
+
+## Run
+
+```powershell
+.venv\Scripts\python -m bot          # syncs commands to DEV_GUILD_ID, if set
+.venv\Scripts\python -m bot --sync   # also publishes commands to every server
+```
+
+A global sync can take a while to show up. In the test server you may then see
+each command twice.
+
+## Commands
+
+| Command | Who | What |
+|---|---|---|
+| `/mafia create` | anyone | open a lobby |
+| `/mafia status` | anyone | show the current game |
+| `/mafia cancel` | host or Manage Server | stop the lobby or game |
+| `/mafia settings` | Manage Server | timers, tie rule, mafia vote rule, role reveal |
+| `/mafia stats`, `/mafia leaderboard` | anyone | results of finished games |
+| `/mafia help` | anyone | rules |
+| `/mafia-fill` | host, test server only | add test players |
+
+## Good to know
+
+- Games live in memory. Restarting the bot cancels them and removes their channels.
+- Run **one** copy of the bot per database. A second copy would cancel the first one's games.
+- Test games (with `/mafia-fill`) are not saved, so delete a leftover test channel by hand.
+  The same applies to any game started while the database was down, and to a
+  finished game's channel if the bot is killed before removing it.
+- Server admins can see the mafia thread and write in locked channels.
+
+## Hosting
+
+On your own PC the bot is online only while the command runs. For a VPS or a
+service such as Railway or Fly.io, run `python -m bot` as a single worker (no web
+port needed), set the `.env` names as environment variables, and run the
+migration once. Remove `DEV_GUILD_ID` there and use `--sync` when commands change.
+
+## Tests
+
+```powershell
+.venv\Scripts\python -m pytest
+```
+
+Database tests use a temporary schema through `DATABASE_URL_UNPOOLED` and are
+skipped without it. Point it at a development branch, not at production data.
