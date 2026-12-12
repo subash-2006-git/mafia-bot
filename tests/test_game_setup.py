@@ -153,7 +153,7 @@ async def test_role_texts(bot):
     await start_game(bot, lobby, make_lobby_channel())
     assert "not playing" in role_text(lobby, 555)
     mafia = [p.id for p in lobby.game.living(Role.MAFIA)]
-    assert lobby.mention(mafia[1]) in role_text(lobby, mafia[0])
+    assert lobby.name(mafia[1]) in role_text(lobby, mafia[0])
     town = next(p for p in lobby.game.players.values() if p.role is Role.CIVILIAN)
     assert "Your team" not in role_text(lobby, town.id)
     town.alive = False

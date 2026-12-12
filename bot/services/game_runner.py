@@ -14,7 +14,7 @@ from bot.services.fake_players import (fake_actions, fake_nomination, fake_secon
                                        fake_votes)
 from bot.views.day import DayView, VoteView, safe_name, vote_status
 from bot.views.night import NightView
-from bot.views.role import RoleView, intro_card
+from bot.views.role import RoleView, intro_card, send_roles
 from bot.views.theme import ROLE_EMOJI, card
 
 log = logging.getLogger(__name__)
@@ -66,6 +66,7 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
         return False
 
     lobby.settings, lobby.members = settings, members
+    lobby.server = lobby_channel.guild.name
     lobby.voice_channel_id, voice_note = choose_voice(lobby, lobby_channel.guild)
     lobby.game = Game(lobby.players, settings.rules())
     mafia = [members[p.id] for p in lobby.game.living(Role.MAFIA) if p.id in members]
@@ -75,7 +76,9 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
             lobby.guild_id, lobby.channels.channel.id, lobby.host_id,
             {p.id: p.role for p in lobby.game.players.values()})
     if bot.lobbies.is_current(lobby):
-        await lobby.channels.channel.send(**intro_card(lobby), view=RoleView(bot, lobby))
+        await send_roles(lobby)
+        await lobby.channels.channel.send(
+            **intro_card(lobby), view=RoleView(bot, lobby) if lobby.dm_failed else None)
         if voice_note:
             await lobby.channels.channel.send(voice_note)
     if not bot.lobbies.is_current(lobby):

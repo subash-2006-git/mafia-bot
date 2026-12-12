@@ -26,6 +26,8 @@ class Lobby:
     game_id: int | None = None  # database ID
     voice_channel_id: int | None = None  # set when the game uses voice
     settings: Any = None
+    server: str = ""  # the server's name, shown in DMs
+    dm_failed: bool = False  # someone has DMs closed, so show channel buttons
     members: dict[int, Any] = field(default_factory=dict)  # real players only
     task: asyncio.Task | None = None  # runs the rounds
     night_done: asyncio.Event = field(default_factory=asyncio.Event)
@@ -61,6 +63,7 @@ class Lobby:
         """Undo begin() after a failed start."""
         self.started = False
         self.game = None
+        self.dm_failed = False
 
     def join(self, user_id: int) -> None:
         self._require_open()
