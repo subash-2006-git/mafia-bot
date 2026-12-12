@@ -12,7 +12,7 @@ async def test_setup_registers_mafia_help():
     await bot.setup_hook()
 
     group = bot.tree.get_command("mafia")
-    assert [command.name for command in group.commands] == ["help", "create", "status", "cancel", "settings", "stats",
+    assert [command.name for command in group.commands] == ["help", "create", "status", "cancel", "settings", "setup", "stats",
                                                      "leaderboard"]
     assert [name for name, on in bot.intents if on] == ["guilds", "voice_states"]
     bot.tree.sync.assert_not_awaited()  # no dev guild, no --sync

@@ -18,6 +18,8 @@ def interaction_for(bot, user_id, *, manage_guild=False):
     interaction.guild_id = GUILD
     interaction.channel_id = 50
     interaction.user.id = user_id
+    interaction.guild.channels = []  # no Mafia channels set up
+    interaction.guild.id = GUILD
     interaction.user.guild.roles = []  # a plain list, as in discord.py
     interaction.user.guild.create_role = AsyncMock(return_value=MagicMock(mention="<@&1>"))
     interaction.permissions.manage_guild = manage_guild

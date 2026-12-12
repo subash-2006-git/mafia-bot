@@ -69,11 +69,13 @@ def build_overwrites(lobby_channel: discord.TextChannel,
 
 async def create_game_channels(lobby_channel: discord.TextChannel,
                                players: Collection[discord.Member],
-                               mafia: Collection[discord.Member]) -> GameChannels:
+                               mafia: Collection[discord.Member],
+                               category: discord.CategoryChannel | None = None,
+                               name: str = "mafia-game") -> GameChannels:
     """Create both, or neither: a half-made channel is deleted again."""
     overwrites = build_overwrites(lobby_channel, players)
     channel = await lobby_channel.guild.create_text_channel(
-        "mafia-game", category=lobby_channel.category, overwrites=overwrites,
+        name, category=category or lobby_channel.category, overwrites=overwrites,
         reason="Mafia game started")
     try:
         thread = await channel.create_thread(
@@ -119,7 +121,8 @@ async def delete_channel(channel: discord.TextChannel) -> None:
         log.warning("Could not delete game channel %s: %s", channel.id, error)
 
 
-async def archive_channel(channel: discord.TextChannel, bot_id: int) -> None:
+async def archive_channel(channel: discord.TextChannel, bot_id: int,
+                          category: discord.CategoryChannel | None = None) -> None:
     """Keep the channel but hide it from everyone except administrators.
 
     Administrators ignore overwrites, so hiding it from @everyone and dropping the
@@ -134,6 +137,15 @@ async def archive_channel(channel: discord.TextChannel, bot_id: int) -> None:
                                         manage_channels=True),
     }
     try:
+        if category is not None:  # passing None would take it out of its category
+            try:
+                await channel.edit(overwrites=overwrites, category=category,
+                                   reason="Mafia game over")
+                return
+            except discord.NotFound:
+                raise
+            except discord.HTTPException as error:
+                log.warning("Could not move game channel %s: %s", channel.id, error)
         await channel.edit(overwrites=overwrites, reason="Mafia game over")
     except discord.NotFound:
         pass

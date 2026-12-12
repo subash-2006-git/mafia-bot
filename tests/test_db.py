@@ -10,6 +10,7 @@ from bot.db.migrate import migrate
 from bot.db.pool import create_pool
 from bot.db.repo import LeaderboardEntry, PlayerStats, Repository, Settings
 from bot.engine import MafiaRule, Role, Team, TieRule
+from bot.services.layout import LayoutIds
 
 ENV = dotenv_values(Path(__file__).resolve().parent.parent / ".env")
 # The direct URL: the pooled one does not allow setting search_path.
@@ -33,7 +34,7 @@ async def repo():
             # Never write outside the throwaway schema.
             assert await pool.fetchval("SELECT current_schema()") == schema
             assert await migrate(pool) == ["001_init.sql", "002_voice.sql", "003_turn_time.sql",
-                                           "004_dashboard.sql"]
+                                           "004_dashboard.sql", "005_layout.sql"]
             assert await migrate(pool) == []
             yield Repository(pool)
         finally:
@@ -63,6 +64,13 @@ async def test_dashboard_fields(repo):
     assert await repo.known_guilds() == [12]
     (game,) = await repo.recent_games(12)
     assert (game.status, game.winner, game.players) == ("active", None, 5)
+
+
+async def test_layout(repo):
+    assert await repo.get_layout(20) == LayoutIds()
+    await repo.save_layout(20, LayoutIds(1, 2, None, 4))
+    await repo.save_layout(20, LayoutIds(1, 2, 3, 4))
+    assert await repo.get_layout(20) == LayoutIds(1, 2, 3, 4)
 
 
 async def test_finished_games_count(repo):

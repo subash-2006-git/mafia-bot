@@ -11,6 +11,7 @@ from discord.ext import commands
 from bot.config import Config
 from bot.db.pool import create_pool
 from bot.db.repo import Repository
+from bot.services import layout
 from bot.services.channels import archive_channel
 from bot.services.errors import tell_user
 from bot.services.health import start_health_server
@@ -85,7 +86,25 @@ class MafiaBot(commands.Bot):
             log.error("DATABASE_URL is not a valid Postgres URL: stats and settings are off.")
 
     async def archive(self, channel: discord.TextChannel) -> None:
-        await archive_channel(channel, self.user.id)
+        category = None
+        try:
+            category = await self.archive_category(channel.guild.id)
+        except Exception as error:  # hiding the channel matters more than moving it
+            log.warning("Could not find the archive category: %s", type(error).__name__)
+        await archive_channel(channel, self.user.id, category)
+
+    async def archive_category(self, guild_id: int):
+        """None if the server has no archive. Works before the server is cached."""
+        guild = self.get_guild(guild_id)
+        if guild is not None:
+            channels = list(guild.channels)
+        else:
+            guild = await self.fetch_guild(guild_id)
+            channels = await layout.fetch_channels(guild)
+        archive = layout.find(channels, await self.repo.get_layout(guild_id)).archive
+        if archive is None:
+            return None
+        return await layout.archive_with_room(guild, channels, archive, self.user.id)
 
     def schedule_archive(self, channel: discord.TextChannel, delay: float) -> None:
         async def later() -> None:

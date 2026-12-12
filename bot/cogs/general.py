@@ -15,7 +15,8 @@ HELP_TEXT = (
     "🧑‍🌾 **Civilians** discuss by day. The town wins when all Mafia are gone.\n\n"
     "👇 Press **My role** to see your role. At night the Mafia, Doctor and Detective press "
     "**Night action** in turn; by day everyone presses **Vote**. Only you see what you pick. "
-    "Choose a name, then **Confirm**."
+    "Choose a name, then **Confirm**.\n\n"
+    "🛠️ Admins: **/mafia setup** creates the Mafia categories and channels."
 )
 
 

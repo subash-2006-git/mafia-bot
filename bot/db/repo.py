@@ -12,6 +12,7 @@ from typing import Collection, Mapping
 
 import asyncpg
 
+from bot.services.layout import LayoutIds
 from bot.engine import MafiaRule, Role, RoleBands, Rules, Team, TieRule, check_role_bands
 
 log = logging.getLogger(__name__)
@@ -145,6 +146,37 @@ class Repository:
             settings.extra_player_seconds,
             None if settings.role_bands is None else json.dumps(settings.role_bands)))
 
+    # -- channels ----------------------------------------------------------
+
+    async def get_layout(self, guild_id: int) -> LayoutIds:
+        """For running a game: without the database, channels are found by name."""
+        try:
+            return await self.load_layout(guild_id)
+        except DatabaseUnavailable:
+            return LayoutIds()
+
+    async def load_layout(self, guild_id: int) -> LayoutIds:
+        row = await self._run(lambda c: c.fetchrow(
+            "SELECT * FROM guild_layout WHERE guild_id = $1", guild_id))
+        if row is None:
+            return LayoutIds()
+        return LayoutIds(row["play_category_id"], row["lobby_channel_id"],
+                         row["voice_channel_id"], row["archive_category_id"])
+
+    async def save_layout(self, guild_id: int, ids: LayoutIds) -> None:
+        await self._run(lambda c: c.execute(
+            """
+            INSERT INTO guild_layout (guild_id, play_category_id, lobby_channel_id,
+                voice_channel_id, archive_category_id)
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (guild_id) DO UPDATE SET
+                play_category_id = EXCLUDED.play_category_id,
+                lobby_channel_id = EXCLUDED.lobby_channel_id,
+                voice_channel_id = EXCLUDED.voice_channel_id,
+                archive_category_id = EXCLUDED.archive_category_id,
+                updated_at = now()
+            """, guild_id, ids.play, ids.lobby, ids.voice, ids.archive))
+
     # -- games -------------------------------------------------------------
 
     async def record_start(self, guild_id: int, channel_id: int, host_id: int,
@@ -253,5 +285,6 @@ class Repository:
         found = await self._run(lambda c: c.fetchval(
             "SELECT to_regclass('guild_settings') IS NOT NULL AND EXISTS ("
             "SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('guild_settings') "
-            "AND attname = 'role_bands' AND NOT attisdropped)"))
+            "AND attname = 'role_bands' AND NOT attisdropped) "
+            "AND to_regclass('guild_layout') IS NOT NULL"))
         return not found

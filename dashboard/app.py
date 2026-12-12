@@ -6,12 +6,15 @@ import secrets
 from aiohttp import web
 
 from bot.db.repo import DatabaseUnavailable, Repository, Settings
+from bot.services.layout import LayoutIds
 from dashboard import forms, pages
+from dashboard.channels import ChannelError
 
 REPO = web.AppKey("repo", Repository)
 DIRECTORY = web.AppKey("directory", object)
 TOKEN = web.AppKey("token", str)
 HOSTS = web.AppKey("hosts", set)
+CHANNELS = web.AppKey("channels", object)
 
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
@@ -73,15 +76,21 @@ async def _settings_page(request: web.Request, message: str = "", kind: str = ""
     return _page(guilds, guild_id, "settings", body)
 
 
+async def _form(request: web.Request):
+    """The submitted form, only if this dashboard served it."""
+    data = await request.post()
+    if not secrets.compare_digest(str(data.get("token", "")).encode(),
+                                  request.app[TOKEN].encode()):
+        raise web.HTTPForbidden(text="This page is out of date. Reload it and try again.")
+    return data
+
+
 async def show_settings(request: web.Request) -> web.Response:
     return await _settings_page(request)
 
 
 async def save_settings(request: web.Request) -> web.Response:
-    data = await request.post()
-    if not secrets.compare_digest(str(data.get("token", "")).encode(),
-                                  request.app[TOKEN].encode()):
-        raise web.HTTPForbidden(text="This page is out of date. Reload it and try again.")
+    data = await _form(request)
     _, guild_id = await _guild(request)
     try:
         settings = Settings() if data.get("action") == "reset" else forms.parse(data)
@@ -103,13 +112,82 @@ async def show_stats(request: web.Request) -> web.Response:
     return _page(guilds, guild_id, "stats", pages.stats(leaders, games, names))
 
 
-def create_app(repo: Repository, directory, port: int) -> web.Application:
+async def _channels_page(request: web.Request, message: str = "",
+                         kind: str = "") -> web.Response:
+    guilds, guild_id = await _guild(request)
+    repo = request.app[REPO]
+    if await repo.needs_migration():
+        return _page(guilds, guild_id, "channels", pages.note(
+            "The database needs an update first: run  python -m bot.db.migrate", "bad"))
+    body = pages.note(message, kind) if message else ""
+    try:
+        view = await request.app[CHANNELS].view(guild_id, await repo.load_layout(guild_id))
+        body += pages.channels_page(*view, request.app[TOKEN])
+    except ChannelError as error:
+        body += pages.note(str(error), "bad")
+    return _page(guilds, guild_id, "channels", body)
+
+
+async def show_channels(request: web.Request) -> web.Response:
+    return await _channels_page(request)
+
+
+def _id(text) -> int | None:
+    text = str(text or "")
+    return int(text) if text.isascii() and text.isdigit() and len(text) <= 20 else None
+
+
+async def change_channels(request: web.Request) -> web.Response:
+    data = await _form(request)
+    guilds, guild_id = await _guild(request)
+    repo, manager = request.app[REPO], request.app[CHANNELS]
+    if await repo.needs_migration():
+        return await _channels_page(request)
+    ids = await repo.load_layout(guild_id)
+    action = data.get("action")
+    ticked = [n for key in data if key.startswith("game_") and (n := _id(key[5:]))]
+    try:
+        if action == "setup":
+            current, done = await manager.set_up(guild_id, ids)
+            await repo.save_layout(guild_id, current.ids())
+            message = ". ".join(done) or "Everything was already in place"
+        elif action == "choose":
+            chosen = LayoutIds(*(_id(data.get(k)) for k in ("play", "lobby", "voice", "archive")))
+            await repo.save_layout(guild_id, await manager.choose(guild_id, chosen))
+            message = "Saved. It applies from the next game"
+        elif action == "rename":
+            names = {k: str(data.get(f"name_{k}", ""))
+                     for k in ("play", "lobby", "voice", "archive")}
+            changed, current = await manager.rename(guild_id, ids, names)
+            await repo.save_layout(guild_id, current)  # so the new names are still found
+            message = f"Renamed {changed} channel(s)"
+        elif action in ("delete", "delete_confirmed"):
+            if not ticked:
+                return await _channels_page(request, "Tick the channels to delete first.", "bad")
+            if action == "delete":  # only ask; nothing is touched yet
+                _, _, old_games = await manager.view(guild_id, ids)
+                chosen = [c for c in old_games if c.id in ticked]
+                return _page(guilds, guild_id, "channels",
+                             pages.confirm_delete(guild_id, chosen, request.app[TOKEN]))
+            deleted, skipped = await manager.delete(guild_id, ids, ticked)
+            message = f"Deleted {deleted} channel(s)" + (
+                f"; {skipped} could not be deleted" if skipped else "")
+        else:
+            raise web.HTTPBadRequest(text="Unknown action.")
+    except ChannelError as error:
+        return await _channels_page(request, str(error), "bad")
+    return await _channels_page(request, message + ".", "good")
+
+
+def create_app(repo: Repository, directory, channels, port: int) -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=64 * 1024)
-    app[REPO], app[DIRECTORY] = repo, directory
+    app[REPO], app[DIRECTORY], app[CHANNELS] = repo, directory, channels
     app[TOKEN] = secrets.token_urlsafe(32)
     app[HOSTS] = {f"127.0.0.1:{port}", f"localhost:{port}"}
     app.router.add_get("/", index)
     app.router.add_get(r"/g/{guild:\d{1,20}}/settings", show_settings)
     app.router.add_post(r"/g/{guild:\d{1,20}}/settings", save_settings)
     app.router.add_get(r"/g/{guild:\d{1,20}}/stats", show_stats)
+    app.router.add_get(r"/g/{guild:\d{1,20}}/channels", show_channels)
+    app.router.add_post(r"/g/{guild:\d{1,20}}/channels", change_channels)
     return app

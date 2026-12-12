@@ -2,14 +2,18 @@
 
 import re
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
+import discord
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
+from discord_server import BOT, Server
 
 from bot.db.repo import (DatabaseUnavailable, GameRecord, LeaderboardEntry, Settings)
 from bot.engine import TieRule
+from bot.services.layout import LayoutIds
 from dashboard.app import TOKEN, create_app
+from dashboard.channels import ChannelManager
 from dashboard.forms import parse
 
 PORT = 8080
@@ -37,7 +41,15 @@ async def site():
     directory = AsyncMock()
     directory.guilds.return_value = {5: "<b>Soul</b>"}
     directory.names.return_value = {7: "<script>x</script>"}
-    app = create_app(repo, directory, PORT)
+    server = Server()
+    fake = MagicMock()
+    fake.user.id = BOT
+    fake.fetch_guild = AsyncMock(return_value=server)
+    manager = ChannelManager("x")
+    manager.client = fake
+    repo.load_layout.return_value = LayoutIds()
+    repo.server = server
+    app = create_app(repo, directory, manager, PORT)
     async with TestClient(TestServer(app)) as client:
         yield client, repo, app[TOKEN]
 
@@ -94,3 +106,73 @@ async def test_database_problems(site):
     assert "bot.db.migrate" in text and "<form" not in text
     repo.needs_migration.side_effect = DatabaseUnavailable()
     assert "be reached" in await (await client.get(URL, headers=HOST)).text()
+
+
+CHANNELS = "/g/5/channels"
+
+
+async def act(client, token, **data):
+    response = await client.post(CHANNELS, headers=HOST, data={"token": token} | data)
+    return await response.text()
+
+
+async def test_set_up_choose_and_rename(site):
+    client, repo, token = site
+    server = repo.server
+    assert "Set up channels" in await (await client.get(CHANNELS, headers=HOST)).text()
+
+    assert "Created #mafia-lobby" in await act(client, token, action="setup")
+    saved = repo.save_layout.await_args.args[1]
+    assert saved.lobby == server.named("mafia-lobby").id
+    repo.load_layout.return_value = saved
+
+    other = server.add(discord.TextChannel, "<i>chat</i>")
+    choice = dict(action="choose", play=str(saved.play), lobby=str(other.id),
+                  voice=str(saved.voice), archive=str(saved.archive))
+    page = await act(client, token, **choice)
+    assert "&lt;i&gt;chat" in page and "<i>chat" not in page
+    assert repo.save_layout.await_args.args[1].lobby == other.id
+
+    repo.save_layout.reset_mock()
+    assert "must be different" in await act(client, token, **choice | {"archive": choice["play"]})
+    assert "isn&#x27;t in this server" in await act(
+        client, token, **choice | {"lobby": str(saved.play)})
+    repo.save_layout.assert_not_awaited()
+
+    assert "Renamed 1" in await act(client, token, action="rename", name_play="Town Square")
+    assert server.named("Town Square").id == saved.play
+    assert repo.save_layout.await_args.args[1].play == saved.play
+
+
+async def test_rename_rate_limit(site):
+    client, repo, token = site
+    await act(client, token, action="setup")
+    repo.server.named("mafia-lobby").edit.side_effect = discord.RateLimited(600)
+    assert "Try again in 601 seconds" in await act(client, token, action="rename", name_lobby="x")
+
+
+async def test_delete_asks_first(site):
+    client, repo, token = site
+    server = repo.server
+    await act(client, token, action="setup")
+    archive = server.named("📁 Mafia Archive")
+    old = server.add(discord.TextChannel, "mafia-game-1", archive, hidden=True)
+    lobby = server.named("mafia-lobby")
+    ticked = {f"game_{old.id}": "on", f"game_{lobby.id}": "on"}
+
+    assert "Tick the channels" in await act(client, token, action="delete")
+    asked = await act(client, token, action="delete", **ticked)
+    assert "cannot be undone" in asked and "#mafia-game-1" in asked
+    assert "#mafia-lobby" not in asked
+    old.delete.assert_not_awaited()
+
+    forged = await client.post(CHANNELS, headers=HOST,
+                               data={"action": "delete_confirmed"} | ticked)
+    assert forged.status == 403
+    old.delete.assert_not_awaited()
+
+    done = await act(client, token, action="delete_confirmed", **ticked)
+    assert "Deleted 1" in done and "1 could not" in done
+    old.delete.assert_awaited_once()
+    lobby.delete.assert_not_awaited()
+

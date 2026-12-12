@@ -94,3 +94,9 @@ A Discord application and bot token, a test server, and a Neon project with a `d
 - **Offline:** pytest for every rule in the table (role counts, ties, doctor save, mafia disagreement, parity) and full simulated games with 5-20 players; mocked interactions for views; a startup import test without logging in.
 - **Database:** migrations and repository tests against the Neon `dev` branch only.
 - **Live:** with your go-ahead, a playthrough in your test server with 5 accounts, or with a dev-only fake-player option limited to the test server.
+
+## Channels and dashboard (added later)
+
+- `guild_layout` holds each server's chosen play category, lobby, voice and archive; names are the fallback.
+- `bot/services/layout.py` is shared by `/mafia setup` and the local dashboard (`python -m dashboard`).
+- Only archived, hidden `mafia-game` channels can ever be deleted.

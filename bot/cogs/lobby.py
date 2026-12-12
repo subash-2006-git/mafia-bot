@@ -1,13 +1,24 @@
 """/mafia create, status and cancel."""
 
+import asyncio
+
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.services import ping_role
+from bot.services import layout, ping_role
 from bot.services.game_runner import teardown
 from bot.services.lobby import LobbyError
 from bot.views.lobby import LobbyView, close_message, lobby_card, player_list
+
+
+async def lobby_home(bot, guild) -> discord.TextChannel | None:
+    """The only channel games may start in, once the server has been set up."""
+    try:  # Discord wants an answer within three seconds
+        ids = await asyncio.wait_for(bot.repo.get_layout(guild.id), 1.5)
+    except TimeoutError:
+        ids = layout.LayoutIds()
+    return layout.find(list(guild.channels), ids).lobby
 
 
 @app_commands.command(name="create", description="Open a Mafia lobby in this channel")
@@ -16,6 +27,11 @@ async def create(interaction: discord.Interaction) -> None:
     if not isinstance(interaction.channel, discord.TextChannel):
         await interaction.response.send_message(
             "Use this in a normal text channel.", ephemeral=True)
+        return
+    home = await lobby_home(bot, interaction.guild)
+    if home is not None and home.id != interaction.channel_id:
+        await interaction.response.send_message(
+            f"Start games in {home.mention}.", ephemeral=True)
         return
     try:
         lobby = bot.lobbies.create(

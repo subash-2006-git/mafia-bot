@@ -1,5 +1,6 @@
-"""/mafia settings."""
+"""/mafia settings and /mafia setup."""
 
+import logging
 from dataclasses import replace
 
 import discord
@@ -9,7 +10,10 @@ from discord.ext import commands
 
 from bot.db.repo import DatabaseUnavailable, Settings
 from bot.engine import BANDS, DEFAULT_ROLE_BANDS, MafiaRule, TieRule
+from bot.services import layout
 from bot.views.theme import COLOURS
+
+log = logging.getLogger(__name__)
 
 TIE_TEXT = {TieRule.NO_ELIMINATION: "nobody is eliminated", TieRule.REVOTE: "one more vote"}
 MAFIA_TEXT = {MafiaRule.UNANIMOUS: "all who vote must agree",
@@ -81,5 +85,36 @@ async def settings_command(
     await interaction.followup.send(embed=settings_embed(settings, title), ephemeral=True)
 
 
+@app_commands.command(name="setup", description="Create the Mafia categories and channels")
+async def setup_command(interaction: discord.Interaction) -> None:
+    bot = interaction.client
+    if not interaction.permissions.manage_guild:
+        await interaction.response.send_message(
+            "You need the Manage Server permission to use this.", ephemeral=True)
+        return
+    if bot.lobbies.get(interaction.guild_id) is not None:
+        await interaction.response.send_message(
+            "Finish or cancel the current game first.", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    try:
+        places, done = await layout.set_up(
+            interaction.guild, bot.user.id, await bot.repo.get_layout(interaction.guild_id))
+    except discord.HTTPException as error:
+        log.warning("Setup failed: %s", error)
+        await interaction.followup.send(
+            "I couldn't finish. I need **Manage Channels** and **Manage Roles**. "
+            "Fix that and run this again.", ephemeral=True)
+        return
+    try:
+        await bot.repo.save_layout(interaction.guild_id, places.ids())
+    except DatabaseUnavailable:
+        done.append("The database can't be reached, so channels will be found by name")
+    lines = "\n".join(f"• {line}" for line in done) or "Everything was already in place."
+    await interaction.followup.send(
+        f"{lines}\nStart games in {places.lobby.mention}.", ephemeral=True)
+
+
 async def setup(bot: commands.Bot) -> None:
     bot.mafia.add_command(settings_command)
+    bot.mafia.add_command(setup_command)

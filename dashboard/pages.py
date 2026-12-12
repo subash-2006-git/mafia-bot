@@ -4,6 +4,7 @@ from html import escape
 
 from bot.db.repo import GameRecord, LeaderboardEntry, Settings
 from bot.engine import BANDS, DEFAULT_ROLE_BANDS, MafiaRule, TieRule
+from bot.services.layout import KINDS, Layout
 from dashboard.forms import NUMBERS
 
 TIE_TEXT = {TieRule.NO_ELIMINATION: "Nobody is eliminated", TieRule.REVOTE: "One more vote"}
@@ -34,6 +35,8 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;
 td input[type=number]{margin:0;max-width:100px}
 button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:11px 22px;cursor:pointer;
   background:var(--accent);color:#fff}
+button.danger{background:var(--red)}input[type=text]{width:100%;margin-top:6px;padding:8px 10px;
+  background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit}
 button.plain{background:transparent;border:1px solid var(--line);color:var(--dim)}
 .actions{display:flex;gap:12px;margin-bottom:40px}
 .note{padding:12px 16px;border-radius:10px;border:1px solid var(--line);margin-bottom:16px}
@@ -47,7 +50,8 @@ def layout(guilds: dict[int, str], guild_id: int | None, tab: str, body: str) ->
         for g, name in guilds.items())
     tabs = "" if guild_id is None else "".join(
         f'<a class="{"on" if key == tab else ""}" href="/g/{guild_id}/{key}">{label}</a>'
-        for key, label in (("settings", "⚙️ Settings"), ("stats", "📊 Stats")))
+        for key, label in (("settings", "⚙️ Settings"), ("channels", "📺 Channels"),
+                           ("stats", "📊 Stats")))
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f"<title>Mafia Dashboard</title><style>{STYLE}</style></head><body>"
@@ -122,3 +126,60 @@ def stats(leaders: list[LeaderboardEntry], games: list[GameRecord],
         + (f"<table><tr><th>Game</th><th>Started</th><th>Players</th><th>Result</th></tr>"
            f"{history}</table>" if history else "<small>No games yet.</small>")
         + "<small>Games with test players are not recorded.</small></section>")
+
+
+CHANNEL_LABELS = {"play": "Play category", "lobby": "Lobby channel",
+                  "voice": "Voice channel", "archive": "Archive category"}
+
+
+def _form(token: str, body: str) -> str:
+    return f'<form method="post"><input type="hidden" name="token" value="{token}">{body}</form>'
+
+
+def _button(action: str, label: str, kind: str = "") -> str:
+    return f'<button class="{kind}" name="action" value="{action}">{label}</button>'
+
+
+def channels_page(channels: list, current: Layout, old_games: list, token: str) -> str:
+    picks, names = "", ""
+    for key, (kind, default) in KINDS.items():
+        chosen = getattr(current, key)
+        options = "".join(
+            f'<option value="{c.id}"{" selected" if chosen and c.id == chosen.id else ""}>'
+            f"{escape(c.name)}</option>" for c in channels if isinstance(c, kind))
+        blank = "" if chosen else '<option value="" selected>Not set</option>'
+        picks += (f"<label>{CHANNEL_LABELS[key]}<select name=\"{key}\">{blank}{options}"
+                  "</select></label>")
+        if chosen:
+            names += (f"<label>{CHANNEL_LABELS[key]}<input type=\"text\" name=\"name_{key}\" "
+                      f'maxlength="100" value="{escape(chosen.name)}"></label>')
+    games = "".join(
+        f'<label class="check"><input type="checkbox" name="game_{c.id}">'
+        f"<span>#{escape(c.name)}</span></label>" for c in old_games)
+    body = (
+        "<section><h2>🛠️ Set up</h2><small>Creates whatever is missing and moves finished "
+        "games to the archive. Nothing is deleted.</small><br>"
+        + _form(token, _button("setup", "Set up channels")) + "</section>"
+        + "<section><h2>📌 Which to use</h2>"
+        + _form(token, f'<div class="grid">{picks}</div><br>' + _button("choose", "Use these"))
+        + "</section>")
+    if names:
+        body += ("<section><h2>✏️ Names</h2>"
+                 + _form(token, f'<div class="grid">{names}</div><br>'
+                         + _button("rename", "Rename"))
+                 + "</section>")
+    body += "<section><h2>🗑️ Old games</h2>"
+    body += (_form(token, games + "<br>" + _button("delete", "Delete ticked…", "danger"))
+             if games else "<small>No archived games.</small>")
+    return body + "</section>"
+
+
+def confirm_delete(guild_id: int, chosen: list, token: str) -> str:
+    listed = "".join(f"<li>#{escape(c.name)}</li>" for c in chosen)
+    hidden = "".join(f'<input type="hidden" name="game_{c.id}" value="on">' for c in chosen)
+    return (f"<section><h2>Delete {len(chosen)} channel(s) permanently?</h2><ul>{listed}</ul>"
+            "<p>Their messages are lost. This cannot be undone.</p>"
+            + _form(token, hidden + _button("delete_confirmed", "Delete permanently", "danger"))
+            + f'<p><a style="color:var(--dim)" href="/g/{guild_id}/channels">Cancel</a></p>'
+            "</section>")
+

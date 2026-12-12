@@ -11,6 +11,7 @@ from bot.config import ConfigError, load_config
 from bot.db.pool import create_pool
 from bot.db.repo import Repository
 from dashboard.app import create_app
+from dashboard.channels import ChannelManager
 from dashboard.discord_api import Directory
 
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
@@ -33,10 +34,12 @@ def main(argv: list[str] | None = None) -> None:
     async def build() -> web.Application:
         pool = await create_pool(config.database_url)
         directory = Directory(config.token)
-        app = create_app(Repository(pool), directory, args.port)
+        channels = ChannelManager(config.token)
+        app = create_app(Repository(pool), directory, channels, args.port)
 
         async def close(_app):
             await directory.close()
+            await channels.close()
             await pool.close()
 
         app.on_cleanup.append(close)

@@ -83,6 +83,13 @@ python -m dashboard        # then open http://127.0.0.1:8080
 It uses the token and database in `.env`, so it edits the live bot's settings; changes
 apply from the next game. It has no sign-in, so it only listens on this computer.
 
+## Channels
+
+`/mafia setup` (or the dashboard's **Channels** tab) creates a **🎭 Mafia** category with
+`#mafia-lobby` and a voice channel, and an admin-only **📁 Mafia Archive**. Games can then
+only be started in the lobby, and finished ones move to the archive. From the dashboard you
+can also pick other channels, rename them, and permanently delete archived games.
+
 ## How a round goes
 
 Everything private happens in the game channel as replies only you can see. No DMs.

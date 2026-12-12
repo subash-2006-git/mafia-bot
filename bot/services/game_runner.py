@@ -12,7 +12,7 @@ from bot.services.channels import (create_game_channels, missing_permissions,
 from bot.services.lobby import Lobby
 from bot.services.fake_players import fake_actions, fake_votes
 from bot.views.day import DayVote, safe_name, vote_status
-from bot.services import ping_role
+from bot.services import layout, ping_role
 from bot.views.night import TURNS, WAITING, NightTurn
 from bot.views.picker import ActionView
 from bot.views.role import RoleView, intro_card
@@ -69,7 +69,11 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
     lobby.voice_channel_id, voice_note = choose_voice(lobby, lobby_channel.guild)
     lobby.game = Game(lobby.players, settings.rules())
     mafia = [members[p.id] for p in lobby.game.living(Role.MAFIA) if p.id in members]
-    lobby.channels = await create_game_channels(lobby_channel, members.values(), mafia)
+    existing = list(lobby_channel.guild.channels)
+    places = layout.find(existing, await bot.repo.get_layout(lobby.guild_id))
+    lobby.channels = await create_game_channels(
+        lobby_channel, members.values(), mafia,
+        category=places.play, name=layout.next_game_name(existing))
     if bot.lobbies.is_current(lobby) and not lobby.fakes:  # test games aren't recorded
         lobby.game_id = await bot.repo.record_start(
             lobby.guild_id, lobby.channels.channel.id, lobby.host_id,
