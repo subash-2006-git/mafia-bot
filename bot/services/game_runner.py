@@ -23,6 +23,8 @@ log = logging.getLogger(__name__)
 
 # A dead Doctor or Detective's turn still takes a while, so nobody can tell.
 DEAD_TURN_SECONDS = (10, 25)
+# Time to read your role before the first night.
+FIRST_NIGHT_DELAY_SECONDS = 15
 # Discussion: the set time is for five players; each extra living player adds this.
 SECONDS_PER_EXTRA_PLAYER = 15
 HIDE_AFTER_SECONDS = 5 * 60
@@ -130,6 +132,7 @@ def start_rounds(bot, lobby: Lobby) -> None:
 async def _run_rounds(bot, lobby: Lobby) -> None:
     try:
         game = lobby.game
+        await before_first_night(lobby)
         while game.phase is not Phase.ENDED:
             if game.phase is Phase.NIGHT:
                 await play_night(bot, lobby)
@@ -145,6 +148,13 @@ async def _run_rounds(bot, lobby: Lobby) -> None:
                 await channel.send("Something went wrong. Use /mafia cancel and start again.")
             except discord.HTTPException:
                 pass
+
+
+async def before_first_night(lobby: Lobby) -> None:
+    await lobby.channels.channel.send(**card(
+        "night", "🌆 Get ready",
+        f"👇 Check your role with **My role**.\n⏳ Night falls {_deadline(FIRST_NIGHT_DELAY_SECONDS)}."))
+    await asyncio.sleep(FIRST_NIGHT_DELAY_SECONDS)
 
 
 async def play_night(bot, lobby: Lobby) -> NightResult:

@@ -228,3 +228,12 @@ async def test_fake_players_follow_a_real_mafioso(bot):
             assert set(lobby.game.mafia_votes.values()) == {target}
         await game_runner.teardown(bot, lobby)
         bot.lobbies.remove(lobby)
+
+
+async def test_first_night_waits_after_roles(bot, monkeypatch):
+    lobby = await started(bot, night_seconds=0)
+    monkeypatch.setattr(game_runner, "FIRST_NIGHT_DELAY_SECONDS", 0.1)
+    start = asyncio.get_running_loop().time()
+    await game_runner.before_first_night(lobby)
+    assert asyncio.get_running_loop().time() - start >= 0.09
+    assert "Night falls" in text_of(lobby.channels.channel.send.await_args)

@@ -3,6 +3,7 @@ from fakes import Target
 
 from bot.client import MafiaBot
 from bot.engine import roles
+from bot.services import game_runner
 from bot.views import theme
 
 
@@ -17,6 +18,11 @@ def artwork(monkeypatch, tmp_path):
     """Tests start with no artwork, whatever is in assets/."""
     monkeypatch.setattr(theme, "ASSETS", tmp_path)
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def no_wait_before_first_night(monkeypatch):
+    monkeypatch.setattr(game_runner, "FIRST_NIGHT_DELAY_SECONDS", 0)
 
 
 @pytest.fixture
