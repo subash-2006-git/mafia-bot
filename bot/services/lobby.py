@@ -24,6 +24,7 @@ class Lobby:
     fakes: set[int] = field(default_factory=set)  # test players, not Discord users
     channels: Any = None  # GameChannels while a game is running
     game_id: int | None = None  # database ID
+    voice_channel_id: int | None = None  # set when the game uses voice
     settings: Any = None
     members: dict[int, Any] = field(default_factory=dict)  # real players only
     task: asyncio.Task | None = None  # runs the rounds

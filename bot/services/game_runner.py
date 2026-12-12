@@ -66,6 +66,7 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
         return False
 
     lobby.settings, lobby.members = settings, members
+    lobby.voice_channel_id, voice_note = choose_voice(lobby, lobby_channel.guild)
     lobby.game = Game(lobby.players, settings.rules())
     mafia = [members[p.id] for p in lobby.game.living(Role.MAFIA) if p.id in members]
     lobby.channels = await create_game_channels(lobby_channel, members.values(), mafia)
@@ -75,10 +76,36 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
             {p.id: p.role for p in lobby.game.players.values()})
     if bot.lobbies.is_current(lobby):
         await lobby.channels.channel.send(**intro_card(lobby), view=RoleView(bot, lobby))
+        if voice_note:
+            await lobby.channels.channel.send(voice_note)
     if not bot.lobbies.is_current(lobby):
         await teardown(bot, lobby)
         return False
     return True
+
+
+def choose_voice(lobby: Lobby, guild: discord.Guild) -> tuple[int | None, str | None]:
+    """The host's voice channel, if voice is on and the bot may mute there."""
+    host = lobby.members.get(lobby.host_id)
+    state = host.voice if host is not None and lobby.settings.voice else None
+    if state is None or state.channel is None:
+        return None, None
+    if not state.channel.permissions_for(guild.me).mute_members:
+        return None, ("🔇 I can't mute in your voice channel (I need **Mute Members**), "
+                      "so this game is text only.")
+    return state.channel.id, (f"🔊 Voice is on: join <#{state.channel.id}>. "
+                              "I mute everyone at night, and the dead for good.")
+
+
+async def mute(bot, lobby: Lobby, user_ids: set[int]) -> None:
+    """In a voice game, mute exactly these players."""
+    if lobby.voice_channel_id is not None:
+        await bot.voice.set_muted(lobby.guild_id, lobby.voice_channel_id,
+                                  lobby.members, user_ids)
+
+
+def dead(lobby: Lobby) -> set[int]:
+    return {p.id for p in lobby.game.players.values() if not p.alive}
 
 
 def start_rounds(bot, lobby: Lobby) -> None:
@@ -96,6 +123,7 @@ async def _run_rounds(bot, lobby: Lobby) -> None:
         await finish_game(bot, lobby)
     except Exception:
         log.exception("Game in server %s stopped", lobby.guild_id)
+        await bot.voice.release(lobby.guild_id)
         channel = lobby.channels.channel if lobby.channels else None
         if channel is not None:
             try:
@@ -108,6 +136,7 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
     game, channels = lobby.game, lobby.channels
     living = {p.id for p in game.living()}
     await set_speakers(channels, lobby.members, chat=(), thread=living)
+    await mute(bot, lobby, set(lobby.members))
 
     if game.round == 1:
         team = ", ".join(lobby.mention(p.id) for p in game.living(Role.MAFIA))
@@ -134,10 +163,11 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
 
     result = game.resolve_night()
     if result.killed is not None:
-        await bury(lobby, result.killed)
+        await bury(bot, lobby, result.killed)
     else:
         living = {p.id for p in game.living()}
         await set_speakers(channels, lobby.members, chat=living, thread=living)
+        await mute(bot, lobby, dead(lobby))
     await channels.channel.send(**morning_card(lobby, result))
     return result
 
@@ -218,7 +248,7 @@ async def hold_vote(bot, lobby: Lobby) -> VoteResult:
         await channel.send(**card("morning_safe", "🕊️ Spared",
                                   "No majority. Nobody is eliminated."))
         return result
-    await bury(lobby, result.eliminated)
+    await bury(bot, lobby, result.eliminated)
     await channel.send(**card(
         "eliminated", "⚰️ Eliminated",
         f"{lobby.mention(result.eliminated)} was eliminated."
@@ -226,13 +256,14 @@ async def hold_vote(bot, lobby: Lobby) -> VoteResult:
     return result
 
 
-async def bury(lobby: Lobby, user_id: int) -> None:
+async def bury(bot, lobby: Lobby, user_id: int) -> None:
     """Take a dead player out of the chat and the mafia thread."""
     game, channels = lobby.game, lobby.channels
     if user_id in lobby.members and game.players[user_id].role is Role.MAFIA:
         await remove_from_thread(channels, lobby.members[user_id])
     living = {p.id for p in game.living()}
     await set_speakers(channels, lobby.members, chat=living, thread=living)
+    await mute(bot, lobby, dead(lobby))
 
 
 def revealed_role(lobby: Lobby, user_id: int) -> str:
@@ -254,6 +285,7 @@ async def finish_game(bot, lobby: Lobby) -> None:
     game_id, lobby.game_id = lobby.game_id, None  # so teardown can't cancel it
     await bot.repo.finish_game(game_id, game.winner, [p.id for p in game.living()])
     bot.lobbies.remove(lobby)
+    await bot.voice.release(lobby.guild_id)
     bot.schedule_archive(channels.channel, HIDE_AFTER_SECONDS)
     everyone = set(lobby.members)
     await set_speakers(channels, lobby.members, chat=everyone, thread=everyone)
@@ -269,6 +301,9 @@ async def teardown(bot, lobby: Lobby) -> None:
         task.cancel()
     game_id, lobby.game_id = lobby.game_id, None
     channels, lobby.channels = lobby.channels, None
+    if lobby.voice_channel_id is not None:
+        lobby.voice_channel_id = None
+        await bot.voice.release(lobby.guild_id)
     await bot.repo.cancel_game(game_id)
     if channels is not None:
         await bot.archive(channels.channel)

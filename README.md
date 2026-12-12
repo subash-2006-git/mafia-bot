@@ -32,12 +32,12 @@ No privileged intents are needed.
 Replace `YOUR_APPLICATION_ID`:
 
 ```
-https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&scope=bot+applications.commands&permissions=361045773328
+https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&scope=bot+applications.commands&permissions=361049967632
 ```
 
 That grants: View Channels, Send Messages, Embed Links, Read Message History,
 Manage Channels, Manage Roles, Create Private Threads, Send Messages in Threads
-and Manage Threads.
+Manage Threads and Mute Members (only needed for voice games).
 
 ## Run
 
@@ -56,10 +56,17 @@ each command twice.
 | `/mafia create` | anyone | open a lobby |
 | `/mafia status` | anyone | show the current game |
 | `/mafia cancel` | host or Manage Server | stop the lobby or game |
-| `/mafia settings` | Manage Server | timers, tie rule, mafia vote rule, role reveal |
+| `/mafia settings` | Manage Server | timers, tie rule, mafia vote rule, role reveal, voice |
 | `/mafia stats`, `/mafia leaderboard` | anyone | results of finished games |
 | `/mafia help` | anyone | rules |
 | `/mafia-fill` | host, test server only | add test players |
+
+## Voice
+
+If the host is in a voice channel when pressing Start, the bot mutes every player at
+night and keeps the dead muted; everyone is unmuted when the game ends. Turn it off
+with `/mafia settings voice:False`. The bot does not join the channel. Spectators are
+not muted. If the bot is killed without shutting down, lift leftover mutes by hand.
 
 ## Good to know
 

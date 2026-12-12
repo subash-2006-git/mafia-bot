@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import signal
 
 import discord
 from discord import app_commands
@@ -14,6 +15,7 @@ from bot.services.channels import archive_channel
 from bot.services.errors import tell_user
 from bot.services.health import start_health_server
 from bot.services.lobby import LobbyManager
+from bot.services.voice import VoiceControl
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +31,7 @@ class MafiaBot(commands.Bot):
     def __init__(self, config: Config, *, sync_global: bool = False) -> None:
         intents = discord.Intents.none()
         intents.guilds = True
+        intents.voice_states = True  # to mute players; not privileged
         super().__init__(
             # Slash commands only; a mention prefix needs no message content intent.
             command_prefix=commands.when_mentioned,
@@ -40,6 +43,7 @@ class MafiaBot(commands.Bot):
         self.sync_global = sync_global
         self.repo = Repository(None)
         self.lobbies = LobbyManager()
+        self.voice = VoiceControl()
         self.health = None
         self.pending_archives: dict = {}  # finished game channels -> task
         # Extensions add their subcommands to this group.
@@ -51,11 +55,23 @@ class MafiaBot(commands.Bot):
         if self.config.port is not None:
             # First, so the host sees an open port while the database wakes up.
             self.health = await start_health_server(self.config.port)
+        self.close_on_terminate()
         await self.connect_database()
         await self.clean_up_unfinished()
         for extension in EXTENSIONS:
             await self.load_extension(extension)
         await self.sync_commands()
+
+    def close_on_terminate(self) -> None:
+        """Hosts stop the bot with SIGTERM; shut down cleanly so nobody stays muted."""
+        loop = asyncio.get_running_loop()
+        try:
+            loop.add_signal_handler(signal.SIGTERM, lambda: loop.create_task(self.close()))
+        except NotImplementedError:
+            pass  # Windows
+
+    async def on_voice_state_update(self, member: discord.Member, before, after) -> None:
+        await self.voice.member_changed(member.guild.id, member)
 
     async def connect_database(self) -> None:
         if not self.config.database_url:
@@ -84,6 +100,7 @@ class MafiaBot(commands.Bot):
             task.cancel()
             await self.archive(channel)
         self.pending_archives.clear()
+        await self.voice.release_all()
         if self.health is not None:
             await self.health.cleanup()
             self.health = None

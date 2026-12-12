@@ -7,7 +7,8 @@ You want a Discord bot that runs the party game Mafia, based on the [KQED guide]
 
 ## Scope
 - **In v1:** one game per server, 5-20 players, Mafia / Doctor / Detective / Civilian, lobby, timers, configurable rules, stats.
-- **Later:** voice muting, extra roles, web dashboard, resuming a game after a bot restart.
+- **Added after v1:** optional muting in the host's voice channel.
+- **Later:** extra roles, web dashboard, resuming a game after a bot restart.
 
 ## Game rules (defaults)
 The article leaves several points open. These are my defaults.

@@ -11,6 +11,7 @@ class Target:
     def __init__(self, id):
         self.id = id
         self.display_name = f"user{id}"
+        self.voice = None
 
 
 def make_lobby_channel(permissions=None):

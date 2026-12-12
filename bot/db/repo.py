@@ -32,6 +32,7 @@ class Settings:
     tie_rule: TieRule = TieRule.NO_ELIMINATION
     mafia_rule: MafiaRule = MafiaRule.UNANIMOUS
     reveal_roles: bool = False
+    voice: bool = True  # mute players in the host's voice channel
 
     def rules(self) -> Rules:
         return Rules(self.mafia_rule, self.tie_rule, self.reveal_roles)
@@ -88,14 +89,14 @@ class Repository:
             return Settings()
         return Settings(row["discussion_seconds"], row["vote_seconds"], row["night_seconds"],
                         TieRule(row["tie_rule"]), MafiaRule(row["mafia_vote_rule"]),
-                        row["reveal_roles"])
+                        row["reveal_roles"], row["voice"])
 
     async def save_settings(self, guild_id: int, settings: Settings) -> None:
         await self._run(lambda c: c.execute(
             """
             INSERT INTO guild_settings (guild_id, discussion_seconds, vote_seconds,
-                night_seconds, tie_rule, mafia_vote_rule, reveal_roles)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
+                night_seconds, tie_rule, mafia_vote_rule, reveal_roles, voice)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             ON CONFLICT (guild_id) DO UPDATE SET
                 discussion_seconds = EXCLUDED.discussion_seconds,
                 vote_seconds = EXCLUDED.vote_seconds,
@@ -103,11 +104,12 @@ class Repository:
                 tie_rule = EXCLUDED.tie_rule,
                 mafia_vote_rule = EXCLUDED.mafia_vote_rule,
                 reveal_roles = EXCLUDED.reveal_roles,
+                voice = EXCLUDED.voice,
                 updated_at = now()
             """,
             guild_id, settings.discussion_seconds, settings.vote_seconds,
             settings.night_seconds, settings.tie_rule.value, settings.mafia_rule.value,
-            settings.reveal_roles))
+            settings.reveal_roles, settings.voice))
 
     # -- games -------------------------------------------------------------
 

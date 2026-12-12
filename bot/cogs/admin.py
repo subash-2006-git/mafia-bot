@@ -23,14 +23,17 @@ def settings_embed(settings: Settings, title: str) -> discord.Embed:
         f"🌙 **Night:** {settings.night_seconds}s",
         f"⚖️ **Tie or no majority:** {TIE_TEXT[settings.tie_rule]}",
         f"🔪 **Mafia kill:** {MAFIA_TEXT[settings.mafia_rule]}",
-        f"👁️ **Reveal a dead player's role:** {'yes' if settings.reveal_roles else 'no'}")))
+        f"👁️ **Reveal a dead player's role:** {'yes' if settings.reveal_roles else 'no'}",
+        f"🔊 **Voice muting:** "
+        f"{'on, when the host is in a voice channel' if settings.voice else 'off'}")))
 
 
 @app_commands.command(name="settings", description="Show or change the game settings")
 @app_commands.describe(
     discussion="Discussion time in seconds", vote="Voting time in seconds",
     night="Night time in seconds", tie="What happens on a tie or no majority",
-    mafia_vote="How the mafia agree on a kill", reveal_roles="Show a dead player's role")
+    mafia_vote="How the mafia agree on a kill", reveal_roles="Show a dead player's role",
+    voice="Mute players in the host's voice channel")
 @app_commands.choices(
     tie=[Choice(name=text, value=rule.value) for rule, text in TIE_TEXT.items()],
     mafia_vote=[Choice(name=text, value=rule.value) for rule, text in MAFIA_TEXT.items()])
@@ -41,7 +44,8 @@ async def settings_command(
         night: Range[int, 15, 300] | None = None,
         tie: Choice[str] | None = None,
         mafia_vote: Choice[str] | None = None,
-        reveal_roles: bool | None = None) -> None:
+        reveal_roles: bool | None = None,
+        voice: bool | None = None) -> None:
     if not interaction.permissions.manage_guild:
         await interaction.response.send_message(
             "You need the Manage Server permission to use this.", ephemeral=True)
@@ -50,7 +54,7 @@ async def settings_command(
         ("discussion_seconds", discussion), ("vote_seconds", vote), ("night_seconds", night),
         ("tie_rule", TieRule(tie.value) if tie else None),
         ("mafia_rule", MafiaRule(mafia_vote.value) if mafia_vote else None),
-        ("reveal_roles", reveal_roles)) if value is not None}
+        ("reveal_roles", reveal_roles), ("voice", voice)) if value is not None}
 
     repo = interaction.client.repo
     await interaction.response.defer(ephemeral=True)

@@ -32,7 +32,7 @@ async def repo():
         try:
             # Never write outside the throwaway schema.
             assert await pool.fetchval("SELECT current_schema()") == schema
-            assert await migrate(pool) == ["001_init.sql"]
+            assert await migrate(pool) == ["001_init.sql", "002_voice.sql"]
             assert await migrate(pool) == []
             yield Repository(pool)
         finally:
@@ -44,7 +44,7 @@ async def repo():
 
 async def test_settings(repo):
     assert await repo.get_settings(10) == Settings()
-    custom = Settings(120, 30, 45, TieRule.REVOTE, MafiaRule.MAJORITY, True)
+    custom = Settings(120, 30, 45, TieRule.REVOTE, MafiaRule.MAJORITY, True, False)
     await repo.save_settings(10, custom)
     assert await repo.get_settings(10) == custom
     await repo.save_settings(10, Settings())
