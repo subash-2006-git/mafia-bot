@@ -27,9 +27,17 @@ def majority_choice(choices: Iterable[int | None]) -> int | None:
     return choice if votes * 2 > counts.total() else None
 
 
+def top_choice(choices: Iterable[int | None]) -> int | None:
+    """The single most picked choice, or None when the lead is tied."""
+    ranked = Counter(choices).most_common(2)
+    if not ranked or (len(ranked) == 2 and ranked[0][1] == ranked[1][1]):
+        return None
+    return ranked[0][0]
+
+
 def mafia_target(choices: Iterable[int], rule: MafiaRule) -> int | None:
     """Victim chosen by the mafia members who acted; abstainers are not passed in."""
     choices = list(choices)
     if rule is MafiaRule.UNANIMOUS:
         return choices[0] if len(set(choices)) == 1 else None
-    return majority_choice(choices)
+    return top_choice(choices)

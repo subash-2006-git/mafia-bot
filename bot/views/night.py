@@ -64,7 +64,7 @@ class TargetView(SafeView):
             return
         name = discord.utils.escape_markdown(lobby.name(target))
         if role is Role.DETECTIVE:
-            verdict = "**is** in the Mafia" if found else "is **not** in the Mafia"
+            verdict = "**is** in the Mafia" if found is Role.MAFIA else "is **not** in the Mafia"
             await interaction.response.edit_message(content=f"🔍 {name} {verdict}.", view=None)
         else:
             verb = "kill" if role is Role.MAFIA else "protect"

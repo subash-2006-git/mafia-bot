@@ -53,13 +53,12 @@ def test_bad_player_lists(ids):
         deal_roles(ids)
 
 
-def test_first_night_has_no_actions():
+def test_mafia_can_kill_on_the_first_night():
     game = make_game()
-    assert all(game.night_targets(p) == [] for p in game.players)
-    assert game.night_complete()
-    with pytest.raises(GameError):
-        game.night_action(1, 5)
-    assert game.resolve_night() == NightResult()
+    assert game.night_targets(1) == [3, 4, 5, 6, 7]
+    assert not game.night_complete()
+    game.night_action(1, 5)
+    assert game.resolve_night() == NightResult(killed=5)
     assert game.phase is Phase.DAY
 
 
@@ -67,7 +66,7 @@ def test_night_targets():
     game = make_game()
     to_second_night(game)
     assert game.night_targets(1) == [3, 4, 5, 6, 7]  # not fellow mafia
-    assert 3 not in game.night_targets(3)  # no self-save
+    assert game.night_targets(3) == [1, 2, 3, 4, 5, 6, 7]  # doctor may self-save
     assert 4 not in game.night_targets(4)
     assert game.night_targets(5) == []
 
@@ -84,7 +83,7 @@ def test_kill_and_save():
     game.start_vote()
     game.night_action(1, 7)
     game.night_action(3, 7)
-    assert game.resolve_night() == NightResult(saved=True)
+    assert game.resolve_night() == NightResult(saved=7)
     assert game.players[7].alive
 
 
@@ -94,6 +93,7 @@ def test_kill_and_save():
     (MafiaRule.UNANIMOUS, {}, None),
     (MafiaRule.MAJORITY, {1: 5, 2: 6}, None),
     (MafiaRule.MAJORITY, {1: 5, 2: 5}, 5),
+    (MafiaRule.MAJORITY, {1: 5}, 5),
 ])
 def test_mafia_agreement(rule, choices, killed):
     game = make_game(mafia_rule=rule)
@@ -118,13 +118,13 @@ def test_doctor_cannot_repeat_target_next_night():
 def test_detective_checks_once():
     game = make_game()
     to_second_night(game)
-    assert game.night_action(4, 1) is True
+    assert game.night_action(4, 1) is Role.MAFIA
     assert game.night_targets(4) == []
     with pytest.raises(GameError):
         game.night_action(4, 5)
     game.resolve_night()
     game.start_vote()
-    assert game.night_action(4, 5) is False
+    assert game.night_action(4, 5) is Role.CIVILIAN
 
 
 def test_night_complete():
@@ -208,6 +208,22 @@ def test_vote_changes_and_validation():
     for voter in range(2, 8):
         game.cast_vote(voter, None)
     assert game.all_voted()
+
+
+def test_doctor_self_save_but_not_twice_running():
+    game = make_game()
+    game.night_action(1, 3)
+    game.night_action(3, 3)
+    assert game.resolve_night() == NightResult(saved=3)
+    game.start_vote()
+    assert 3 not in game.night_targets(3)
+
+
+def test_most_picked_victim_wins():
+    game = make_game(10)  # 3 mafia
+    for actor, target in [(1, 6), (2, 6), (3, 7)]:
+        game.night_action(actor, target)
+    assert game.resolve_night().killed == 6
 
 
 def test_dead_cannot_act():

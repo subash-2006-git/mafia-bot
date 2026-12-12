@@ -29,7 +29,7 @@ class Phase(Enum):
 
 @dataclass(frozen=True)
 class Rules:
-    mafia_rule: MafiaRule = MafiaRule.UNANIMOUS
+    mafia_rule: MafiaRule = MafiaRule.MAJORITY
     tie_rule: TieRule = TieRule.NO_ELIMINATION
     reveal_roles: bool = False  # show a dead player's role
 
@@ -44,7 +44,7 @@ class Player:
 @dataclass(frozen=True)
 class NightResult:
     killed: int | None = None
-    saved: bool = False  # the doctor stopped the kill
+    saved: int | None = None  # targeted by the mafia, saved by the doctor
 
 
 @dataclass(frozen=True)
@@ -87,13 +87,13 @@ class Game:
     def night_targets(self, actor_id: int) -> list[int]:
         """Who this player may target tonight. Empty means they just sleep."""
         actor = self._living_player(actor_id, Phase.NIGHT)
-        if self.round == 1 or actor.role is Role.CIVILIAN:
+        if actor.role is Role.CIVILIAN:
             return []
         if actor.role is Role.DETECTIVE and self._investigated:
             return []
         excluded = {
             Role.MAFIA: {p.id for p in self.living(Role.MAFIA)},
-            Role.DOCTOR: {actor_id, self._last_protected},
+            Role.DOCTOR: {self._last_protected},  # may save themself
             Role.DETECTIVE: {actor_id},
         }[actor.role]
         return [p.id for p in self.living() if p.id not in excluded]
@@ -105,8 +105,6 @@ class Game:
     def night_complete(self) -> bool:
         """True when nobody is left to act, so the night may end early."""
         self._require(Phase.NIGHT)
-        if self.round == 1:
-            return True
         return (all(p.id in self.mafia_votes for p in self.living(Role.MAFIA))
                 and (not self.living(Role.DOCTOR) or self._protected is not None)
                 and (not self.living(Role.DETECTIVE) or self._investigated))
@@ -117,11 +115,11 @@ class Game:
 
     # -- night -----------------------------------------------------------
 
-    def night_action(self, actor_id: int, target_id: int) -> bool | None:
+    def night_action(self, actor_id: int, target_id: int) -> Role | None:
         """Record a kill vote, protection or check.
 
         Mafia and doctor may change their choice until the night ends. The
-        detective gets one check, answered at once: True if the target is mafia.
+        detective gets one check, answered at once with the target's role.
         """
         if target_id not in self.night_targets(actor_id):
             raise GameError("You can't choose that player tonight.")
@@ -132,7 +130,7 @@ class Game:
             self._protected = target_id
         else:
             self._investigated = True
-            return self.players[target_id].role is Role.MAFIA
+            return self.players[target_id].role
         return None
 
     def resolve_night(self) -> NightResult:
@@ -141,7 +139,7 @@ class Game:
         target = mafia_target(self.mafia_votes.values(), self.rules.mafia_rule)
         if target is not None:
             if target == self._protected:
-                result = NightResult(saved=True)
+                result = NightResult(saved=target)
             else:
                 self.players[target].alive = False
                 result = NightResult(killed=target)
