@@ -107,6 +107,7 @@ async def test_night_day_and_cancel(bot):
     assert lobby.voice_channel_id == ROOM
     lobby.game.resolve_night()
     lobby.game.start_vote()
+    lobby.game.resolve_vote()
 
     seen = []
     send = lobby.channels.channel.send

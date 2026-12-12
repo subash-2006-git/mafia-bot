@@ -31,8 +31,7 @@ class Lobby:
     members: dict[int, Any] = field(default_factory=dict)  # real players only
     task: asyncio.Task | None = None  # runs the rounds
     turn: Any = None  # the night turn in progress
-    day_done: asyncio.Event = field(default_factory=asyncio.Event)
-    vote_done: asyncio.Event = field(default_factory=asyncio.Event)
+    vote: Any = None  # the day vote in progress
 
     def name(self, user_id: int) -> str:
         """Plain-text name, for menus where mentions don't render."""

@@ -26,11 +26,11 @@ class DatabaseUnavailable(Exception):
 
 @dataclass(frozen=True)
 class Settings:
-    discussion_seconds: int = 180
+    discussion_seconds: int = 90  # for five players
     vote_seconds: int = 60
-    night_seconds: int = 60
+    night_seconds: int = 40  # each role's turn
     tie_rule: TieRule = TieRule.NO_ELIMINATION
-    mafia_rule: MafiaRule = MafiaRule.UNANIMOUS
+    mafia_rule: MafiaRule = MafiaRule.MAJORITY
     reveal_roles: bool = False
     voice: bool = True  # mute players in the host's voice channel
 

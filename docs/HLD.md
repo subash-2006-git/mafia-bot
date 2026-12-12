@@ -17,17 +17,16 @@ The article leaves several points open. These are my defaults.
 |---|---|---|
 | Mafia count | 5-6 players: 1; 7-9: 2; 10-13: 3; 14-17: 4; 18-20: 5 | scaled (article needs 10+, uses 3) |
 | Doctor, Detective | one of each; the rest are Civilians | article |
-| Night 1 | mafia meet, no kill, no doctor or detective action | article |
-| Later nights | mafia, doctor and detective act at the same time, so timing reveals nothing | changed (article goes in order) |
-| Mafia kill | all living mafia who vote must agree, else no kill (setting: majority) | article |
-| Doctor | no self-save (article); no same target two nights running (my rule) | |
-| Detective | private yes/no answer | my reading |
-| Day | discuss, nominate, second; up to 2 nominees go to a vote; majority of votes cast | article; "cast" is my rule |
-| Single nominee | eliminate or skip vote | my rule |
-| Tie or no majority | nobody dies (setting: one revote) | my rule |
+| Night order | Mafia, Doctor, Detective take turns from night 1, choosing by DM with a confirm step | my rule (changed) |
+| Turn length | 40s each (settable); the next starts once everyone in that role confirms. A dead role's turn still takes 10-25s | my rule |
+| Mafia kill | the most picked dies, a tie kills nobody (setting: all who vote must agree) | my rule |
+| Doctor | may save themself; no same target two nights running | my rule |
+| Detective | learns the chosen player's role | my rule |
+| Day | discuss, then every living player votes for anyone else or skips, by DM | my rule (no nominations) |
+| Who is eliminated | most votes; a tie or skip on top eliminates nobody (setting: one revote between the tied) | my rule |
 | Dead players | cannot speak, role stays hidden (setting: reveal), can privately view all roles | article |
 | Win | town: all mafia dead. Mafia: living mafia >= living others | parity is my reading of "majority" |
-| Timers | discussion 180s, vote 60s, night 60s (settable) | my rule |
+| Timers | discussion 90s for 5 living players, +15s per extra; vote 60s; night turn 40s (settable) | my rule |
 
 ## Architecture options
 - **A. ★ Recommended: one process, pure game engine plus a Discord layer.** `engine/` holds rules and state with no Discord imports; cogs and views only translate button clicks into engine calls. Every rule can be tested offline. Active games live in memory, so a restart cancels them.
@@ -37,9 +36,9 @@ The article leaves several points open. These are my defaults.
 ## How a game looks in Discord
 1. `/mafia create` posts a lobby with Join, Leave and Start buttons.
 2. The bot creates a temporary game channel and a private mafia thread. Non-players can read the channel but not write.
-3. **My role** button shows your role privately (no DMs needed).
-4. **Night:** chat is locked. Everyone presses **Night action**; each gets a private menu or "you are asleep", so clicks don't expose roles.
-5. **Day:** chat opens; nominate, second and vote with menus and buttons. Eliminated players lose chat access.
+3. Each player gets their role by DM. If someone's DMs are closed, the channel also gets private **My role**, **Night action** and **Vote** buttons for everyone.
+4. **Night:** chat is locked. The Mafia, Doctor and Detective choose from a grid of player buttons in turn; the channel says whose turn it is, and the morning says who was killed or saved.
+5. **Day:** chat opens for discussion, then each living player votes by DM. Eliminated players lose chat access and get all roles by DM.
 6. End: winner and all roles are revealed, stats saved, the channel is kept and becomes admin-only after a delay.
 
 ## Layout and components (build order)
@@ -60,7 +59,7 @@ db/migrations/, tests/
 | 4 | Lobby | `/mafia create`, join, leave, start, cancel | 2 |
 | 5 | Channels and roles | game channel, mafia thread, permissions, My role, cleanup | 4 |
 | 6 | Night phase | action menus and timer | 5 |
-| 7 | Day phase | discussion, nominations, voting, game loop | 6 |
+| 7 | Day phase | discussion, voting, game loop | 6 |
 | 8 | Settings and stats | `/mafia settings`, `/mafia stats`, `/mafia leaderboard` | 3, 7 |
 | 9 | Hardening and docs | error handler, orphan cleanup, README | all |
 

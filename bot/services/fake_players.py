@@ -29,31 +29,9 @@ def fake_actions(lobby: Lobby, role: Role) -> None:
             game.night_action(player.id, random.choice(targets))
 
 
-def _living_fakes(lobby: Lobby) -> list[int]:
-    return [p.id for p in lobby.game.living() if p.id in lobby.fakes]
-
-
-def fake_nomination(lobby: Lobby) -> int | None:
-    """One fake nominates someone, leaving the other nomination slot to real players."""
-    fakes = _living_fakes(lobby)
-    if len(fakes) < 2:
-        return None
-    nominator = random.choice(fakes)
-    target = random.choice([p.id for p in lobby.game.living() if p.id != nominator])
-    lobby.game.nominate(nominator, target)
-    return target
-
-
-def fake_second(lobby: Lobby, nominee: int) -> bool:
-    for fake in _living_fakes(lobby):
-        try:
-            lobby.game.second(fake, nominee)
-            return True
-        except GameError:
-            continue
-    return False
-
-
 def fake_votes(lobby: Lobby) -> None:
-    for fake in _living_fakes(lobby):
-        lobby.game.cast_vote(fake, random.choice([*lobby.game.nominees, None]))
+    game = lobby.game
+    for player in game.living():
+        if player.id in lobby.fakes:
+            game.cast_vote(player.id, random.choice(
+                [*(n for n in game.nominees if n != player.id), None]))

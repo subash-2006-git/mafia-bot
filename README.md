@@ -61,6 +61,18 @@ each command twice.
 | `/mafia help` | anyone | rules |
 | `/mafia-fill` | host, test server only | add test players |
 
+## How a round goes
+
+1. Everyone gets their role by DM.
+2. **Night:** the Mafia, then the Doctor, then the Detective choose by DM. Pick a name,
+   then **Confirm**. Each turn lasts up to 40 seconds.
+3. **Day:** talk in the game channel or voice. Discussion lasts 90 seconds for five
+   players, plus 15 seconds for each extra living player.
+4. **Vote:** every living player picks someone, or Skip, by DM. Most votes is out.
+
+Players need DMs from server members turned on (server menu, **Privacy Settings**).
+If someone's are closed, the game channel shows private buttons instead.
+
 ## Voice
 
 If the host is in a voice channel when pressing Start, the bot mutes every player at

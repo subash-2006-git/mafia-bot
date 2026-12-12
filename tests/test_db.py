@@ -32,7 +32,7 @@ async def repo():
         try:
             # Never write outside the throwaway schema.
             assert await pool.fetchval("SELECT current_schema()") == schema
-            assert await migrate(pool) == ["001_init.sql", "002_voice.sql"]
+            assert await migrate(pool) == ["001_init.sql", "002_voice.sql", "003_turn_time.sql"]
             assert await migrate(pool) == []
             yield Repository(pool)
         finally:

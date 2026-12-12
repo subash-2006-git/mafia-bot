@@ -1,6 +1,7 @@
 import asyncio
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
+import discord
 import pytest
 from fakes import hidden, make_lobby_channel, text_of
 
@@ -9,14 +10,13 @@ from bot.config import Config
 from bot.db.repo import Settings
 from bot.engine import Phase, Role, Team, TieRule
 from bot.services import game_runner
-from bot.services.fake_players import fake_nomination, fake_second
-from bot.views.day import DayView, VoteView
 
 PEOPLE = [100, 101, 102, 103, 104, 105, 106]
 
 
 @pytest.fixture
-async def bot():
+async def bot(monkeypatch):
+    monkeypatch.setattr(game_runner, "SECONDS_PER_EXTRA_PLAYER", 0)
     bot = MafiaBot(Config(token="x"))
     await bot.setup_hook()
     bot.repo.record_start = AsyncMock(return_value=7)
@@ -40,11 +40,8 @@ async def started(bot, people=PEOPLE, total=7, **settings):
 def interaction(user_id):
     mock = AsyncMock()
     mock.user.id = user_id
+    mock.original_response.return_value = AsyncMock()
     return mock
-
-
-def edited(mock):
-    return mock.response.edit_message.await_args.kwargs["content"]
 
 
 def sent(lobby):
@@ -52,103 +49,78 @@ def sent(lobby):
 
 
 async def settle():
-    await asyncio.sleep(0.02)
+    await asyncio.sleep(0.05)
 
 
-async def test_nominate_and_second_end_discussion(bot):
-    lobby = await started(bot)
-    lobby.game.resolve_night()
-    view = DayView(bot, lobby)
-
-    await view.nominate(interaction(100), 101)
-    again = interaction(100)
-    await view.nominate(again, 102)
-    assert "already nominated someone" in edited(again)
-    await view.second(interaction(102), 101)
-    assert not lobby.day_done.is_set()
-    await view.nominate(interaction(103), 104)
-    await view.second(interaction(105), 104)
-    assert lobby.day_done.is_set() and lobby.game.nominees == [101, 104]
-
-    closed = interaction(106)
-    await view.nominate_button.callback(closed)
-    assert "closed" in closed.response.send_message.await_args.args[0]
+async def press(view, label, user_id=0):
+    mock = interaction(user_id)
+    await next(b for b in view.children if b.label == label).callback(mock)
+    return mock
 
 
-async def test_second_menu_hides_own_nomination(bot):
-    lobby = await started(bot)
-    lobby.game.resolve_night()
-    view = DayView(bot, lobby)
-    await view.nominate(interaction(100), 101)
-
-    for user_id in (100, 101):
-        mock = interaction(user_id)
-        await view.second_button.callback(mock)
-        assert "no nomination" in mock.response.send_message.await_args.args[0]
-    mock = interaction(102)
-    await view.second_button.callback(mock)
-    menu = mock.response.send_message.await_args.kwargs["view"].menu
-    assert [o.value for o in menu.options] == ["101"]
+def ballot(lobby, voter):
+    return [c.kwargs["view"] for c in lobby.members[voter].send.await_args_list
+            if "view" in c.kwargs][-1]
 
 
-async def run_day(bot, lobby, ballots, *, nominee=101):
-    """Run play_day, nominate one player and cast the given votes."""
+async def cast(lobby, voter, choice):
+    view = ballot(lobby, voter)
+    await press(view, "Skip" if choice is None else lobby.name(choice))
+    await press(view, "Confirm")
+
+
+async def open_day(bot, lobby):
     lobby.game.resolve_night()
     day = asyncio.create_task(game_runner.play_day(bot, lobby))
     await settle()
-    lobby.game.nominate(102, nominee)
-    lobby.game.second(103, nominee)
-    lobby.day_done.set()
-    await settle()
-    view = lobby.channels.channel.send.await_args.kwargs["view"]
-    assert isinstance(view, VoteView)
-    for voter, choice in ballots.items():
-        await view.vote(interaction(voter), choice)
     return day
 
 
-async def test_vote_eliminates(bot):
-    lobby = await started(bot, discussion_seconds=5, vote_seconds=5, reveal_roles=True)
-    day = await run_day(bot, lobby, {user_id: 101 for user_id in PEOPLE})
+@pytest.mark.parametrize("living, seconds", [(3, 90), (5, 90), (7, 120), (10, 165), (20, 315)])
+def test_discussion_grows_with_players(living, seconds):
+    assert game_runner.discussion_time(90, living) == seconds
+
+
+async def test_vote_by_dm_eliminates(bot):
+    lobby = await started(bot, discussion_seconds=0, vote_seconds=5, reveal_roles=True)
+    day = await open_day(bot, lobby)
+    labels = [b.label for b in ballot(lobby, 100).children]
+    assert "Skip" in labels and lobby.name(100) not in labels and len(labels) == 7
+    for voter in PEOPLE:
+        await cast(lobby, voter, 101 if voter != 101 else None)
     await asyncio.wait_for(day, 2)  # everyone voted, so it ends early
 
     assert not lobby.game.players[101].alive
-    member = lobby.members[101]
-    assert lobby.channels.overwrites[member].send_messages is False
+    assert lobby.channels.overwrites[lobby.members[101]].send_messages is False
     assert "was eliminated. They were" in sent(lobby) and "→" in sent(lobby)
+    assert lobby.vote is None
 
 
 async def test_revote_then_nobody(bot):
-    lobby = await started(bot, discussion_seconds=5, vote_seconds=1,
+    lobby = await started(bot, discussion_seconds=0, vote_seconds=1,
                           tie_rule=TieRule.REVOTE)
-    day = await run_day(bot, lobby, {100: None})
-    await asyncio.wait_for(day, 4)
+    day = await open_day(bot, lobby)
+    await cast(lobby, 100, 101)
+    await cast(lobby, 101, 100)
+    await asyncio.wait_for(day, 5)
     assert "One more vote" in sent(lobby) and "Nobody is eliminated" in sent(lobby)
     assert len(lobby.game.living()) == 7 and lobby.game.phase is Phase.NIGHT
 
 
-async def test_no_nomination_goes_to_night(bot):
-    lobby = await started(bot, discussion_seconds=0)
-    lobby.game.resolve_night()
-    await game_runner.play_day(bot, lobby)
-    assert (lobby.game.phase, lobby.game.round) == (Phase.NIGHT, 2)
-
-
-async def test_fakes_leave_a_nomination_slot(bot):
-    lobby = await started(bot, people=[100])
-    lobby.game.resolve_night()
-    nominee = fake_nomination(lobby)
-    assert fake_second(lobby, nominee)
-    assert lobby.game.nominees == [nominee]
-
-
-async def test_unseconded_fake_nomination_is_announced(bot, monkeypatch):
-    # With few players left there may be nobody to second it; the channel must still hear.
-    monkeypatch.setattr(game_runner, "fake_second", lambda lobby, nominee: False)
-    lobby = await started(bot, people=[100], discussion_seconds=0)
-    lobby.game.resolve_night()
-    await game_runner.play_day(bot, lobby)
-    assert "was nominated. It needs a second." in sent(lobby)
+async def test_closed_dms_vote_with_the_button(bot):
+    lobby = await started(bot, discussion_seconds=0, vote_seconds=1)
+    lobby.members[100].send.side_effect = discord.Forbidden(MagicMock(status=403), "no")
+    status = AsyncMock()
+    lobby.channels.channel.send.return_value = status
+    day = await open_day(bot, lobby)
+    button = next(c.kwargs["view"] for c in status.edit.await_args_list
+                  if c.kwargs.get("view") is not None)
+    pressed = await press(button, "Vote", 100)
+    view = pressed.response.send_message.await_args.kwargs["view"]
+    await press(view, lobby.name(101))
+    await press(view, "Confirm")
+    assert lobby.game.ballots == {100: 101}
+    await asyncio.wait_for(day, 3)
 
 
 async def test_finish_saves_and_hides_the_channel(bot, monkeypatch):
@@ -160,10 +132,8 @@ async def test_finish_saves_and_hides_the_channel(bot, monkeypatch):
         game.players[user_id].alive = False
     for user_id in mafia[:1]:
         lobby.game.resolve_night()
-        game.nominate(next(u for u in PEOPLE if u not in mafia), user_id)
-        game.second([u for u in PEOPLE if u not in mafia][1], user_id)
         game.start_vote()
-        for voter in [p.id for p in game.living()]:
+        for voter in [p.id for p in game.living() if p.id != user_id]:
             game.cast_vote(voter, user_id)
         game.resolve_vote()
     assert game.winner is Team.TOWN

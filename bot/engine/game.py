@@ -10,10 +10,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Sequence
 
-from bot.engine.resolution import MafiaRule, TieRule, mafia_target, majority_choice
+from bot.engine.resolution import MafiaRule, TieRule, leaders, mafia_target
 from bot.engine.roles import Role, Team, deal_roles
-
-MAX_NOMINEES = 2
 
 
 class GameError(Exception):
@@ -22,7 +20,7 @@ class GameError(Exception):
 
 class Phase(Enum):
     NIGHT = "night"
-    DAY = "day"  # discussion and nominations
+    DAY = "day"  # discussion
     VOTE = "vote"
     ENDED = "ended"
 
@@ -72,9 +70,7 @@ class Game:
         self._investigated = False
 
     def _reset_day(self) -> None:
-        self.nominations: dict[int, int] = {}  # nominee -> nominator
-        self.nominees: list[int] = []  # seconded, in order
-        self._seconders: set[int] = set()
+        self.nominees: list[int] = []  # who can be voted for
         self.ballots: dict[int, int | None] = {}  # voter -> nominee, None = skip
         self._revoted = False
 
@@ -160,56 +156,32 @@ class Game:
 
     # -- day -------------------------------------------------------------
 
-    def nominate(self, actor_id: int, target_id: int) -> None:
-        self._living_player(actor_id, Phase.DAY)
-        self._living_player(target_id, Phase.DAY, "That player is not alive in this game.")
-        if actor_id == target_id:
-            raise GameError("You can't nominate yourself.")
-        if len(self.nominees) >= MAX_NOMINEES:
-            raise GameError("Nominations are closed.")
-        if actor_id in self.nominations.values():
-            raise GameError("You have already nominated someone today.")
-        if target_id in self.nominations:
-            raise GameError("That player is already nominated. You can second it.")
-        self.nominations[target_id] = actor_id
-
-    def second(self, actor_id: int, target_id: int) -> None:
-        self._living_player(actor_id, Phase.DAY)
-        if target_id not in self.nominations:
-            raise GameError("That player hasn't been nominated.")
-        if target_id in self.nominees:
-            raise GameError("That nomination is already seconded.")
-        if len(self.nominees) >= MAX_NOMINEES:
-            raise GameError("Nominations are closed.")
-        if actor_id in (target_id, self.nominations[target_id]):
-            raise GameError("Someone other than the nominator and nominee must second it.")
-        if actor_id in self._seconders:
-            raise GameError("You have already seconded a nomination today.")
-        self._seconders.add(actor_id)
-        self.nominees.append(target_id)
-
     def start_vote(self) -> list[int]:
-        """Close nominations. With no seconded nominee, the day ends in night."""
+        """End the discussion: every living player can be voted for."""
         self._require(Phase.DAY)
-        if self.nominees:
-            self.phase = Phase.VOTE
-        else:
-            self._next_night()
+        self.phase = Phase.VOTE
+        self.nominees = [p.id for p in self.living()]
         return list(self.nominees)
 
     def cast_vote(self, voter_id: int, choice: int | None) -> None:
-        """Vote for a nominee, or None to skip. Voting again replaces the vote."""
+        """Vote for another player, or None to skip. Voting again replaces the vote."""
         self._living_player(voter_id, Phase.VOTE)
+        if choice == voter_id:
+            raise GameError("You can't vote for yourself.")
         if choice is not None and choice not in self.nominees:
-            raise GameError("You can only vote for a nominee or skip.")
+            raise GameError("You can't vote for that player.")
         self.ballots[voter_id] = choice
 
     def resolve_vote(self) -> VoteResult:
+        """Most votes is eliminated. A tie, or skip on top, eliminates nobody."""
         self._require(Phase.VOTE)
-        eliminated = majority_choice(self.ballots.values())
+        top = leaders(self.ballots.values())
+        eliminated = top[0] if len(top) == 1 else None
         if eliminated is None:
-            if self.rules.tie_rule is TieRule.REVOTE and not self._revoted:
+            tied = [c for c in top if c is not None] if len(top) > 1 else []
+            if tied and self.rules.tie_rule is TieRule.REVOTE and not self._revoted:
                 self._revoted = True
+                self.nominees = tied
                 self.ballots = {}
                 return VoteResult(revote=True)
         else:

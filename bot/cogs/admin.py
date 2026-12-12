@@ -13,14 +13,14 @@ from bot.views.theme import COLOURS
 
 TIE_TEXT = {TieRule.NO_ELIMINATION: "nobody is eliminated", TieRule.REVOTE: "one more vote"}
 MAFIA_TEXT = {MafiaRule.UNANIMOUS: "all who vote must agree",
-              MafiaRule.MAJORITY: "majority of those who vote"}
+              MafiaRule.MAJORITY: "the most picked dies; a tie kills nobody"}
 
 
 def settings_embed(settings: Settings, title: str) -> discord.Embed:
     return discord.Embed(title=f"⚙️ {title}", colour=COLOURS["info"], description="\n".join((
-        f"💬 **Discussion:** {settings.discussion_seconds}s",
+        f"💬 **Discussion:** {settings.discussion_seconds}s for 5 players, +15s per extra",
         f"🗳️ **Voting:** {settings.vote_seconds}s",
-        f"🌙 **Night:** {settings.night_seconds}s",
+        f"🌙 **Night:** {settings.night_seconds}s per turn",
         f"⚖️ **Tie or no majority:** {TIE_TEXT[settings.tie_rule]}",
         f"🔪 **Mafia kill:** {MAFIA_TEXT[settings.mafia_rule]}",
         f"👁️ **Reveal a dead player's role:** {'yes' if settings.reveal_roles else 'no'}",
@@ -30,8 +30,8 @@ def settings_embed(settings: Settings, title: str) -> discord.Embed:
 
 @app_commands.command(name="settings", description="Show or change the game settings")
 @app_commands.describe(
-    discussion="Discussion time in seconds", vote="Voting time in seconds",
-    night="Night time in seconds", tie="What happens on a tie or no majority",
+    discussion="Discussion seconds for 5 players (+15s per extra)", vote="Voting time in seconds",
+    night="Seconds each role gets at night", tie="What happens on a tie or no majority",
     mafia_vote="How the mafia agree on a kill", reveal_roles="Show a dead player's role",
     voice="Mute players in the host's voice channel")
 @app_commands.choices(

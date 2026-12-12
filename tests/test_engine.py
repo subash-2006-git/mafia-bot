@@ -24,17 +24,18 @@ def to_day(game):
     game.resolve_night()
 
 
-def to_second_night(game):
-    to_day(game)
+def end_day(game):
     game.start_vote()
+    game.resolve_vote()
 
 
-def to_vote(game, *nominees):
+def to_second_night(game):
+    to_vote(game)
+    game.resolve_vote()  # nobody votes
+
+
+def to_vote(game):
     to_day(game)
-    for offset, nominee in enumerate(nominees):
-        first, second = [p.id for p in game.living() if p.id not in nominees][offset * 2:][:2]
-        game.nominate(first, nominee)
-        game.second(second, nominee)
     game.start_vote()
 
 
@@ -80,7 +81,7 @@ def test_kill_and_save():
     assert game.resolve_night() == NightResult(killed=5)
     assert not game.players[5].alive
 
-    game.start_vote()
+    end_day(game)
     game.night_action(1, 7)
     game.night_action(3, 7)
     assert game.resolve_night() == NightResult(saved=7)
@@ -108,10 +109,10 @@ def test_doctor_cannot_repeat_target_next_night():
     to_second_night(game)
     game.night_action(3, 5)
     game.resolve_night()
-    game.start_vote()
+    end_day(game)
     assert 5 not in game.night_targets(3)
     game.resolve_night()  # abstains, so 5 is allowed again
-    game.start_vote()
+    end_day(game)
     assert 5 in game.night_targets(3)
 
 
@@ -123,7 +124,7 @@ def test_detective_checks_once():
     with pytest.raises(GameError):
         game.night_action(4, 5)
     game.resolve_night()
-    game.start_vote()
+    end_day(game)
     assert game.night_action(4, 5) is Role.CIVILIAN
 
 
@@ -137,71 +138,52 @@ def test_night_complete():
     assert game.night_complete()
 
 
-def test_nomination_rules():
-    game = make_game()
-    to_day(game)
-    with pytest.raises(GameError):
-        game.nominate(1, 1)
-    game.nominate(1, 5)
-    for actor, target in [(1, 6), (2, 5)]:  # one nomination each, no duplicates
-        with pytest.raises(GameError):
-            game.nominate(actor, target)
-    for actor in (1, 5):  # nominator and nominee can't second
-        with pytest.raises(GameError):
-            game.second(actor, 5)
-    game.second(2, 5)
-    game.nominate(3, 6)
-    with pytest.raises(GameError):
-        game.second(2, 6)  # one second each
-    game.second(4, 6)
-    with pytest.raises(GameError):
-        game.nominate(5, 7)  # two nominees close nominations
-    assert game.start_vote() == [5, 6]
-    assert game.phase is Phase.VOTE
-
-
-def test_unseconded_nomination_leads_to_night():
-    game = make_game()
-    to_day(game)
-    game.nominate(1, 5)
-    assert game.start_vote() == []
-    assert (game.phase, game.round) == (Phase.NIGHT, 2)
-
-
 @pytest.mark.parametrize("ballots, eliminated", [
     ({1: 5, 2: 5, 3: 5, 4: None}, 5),
-    ({1: 5, 2: 5, 3: None, 4: None}, None),  # exactly half
+    ({1: 5, 2: 5, 3: 6, 4: None}, 5),  # most votes is enough
     ({1: 5, 2: 5, 3: 6, 4: 6}, None),  # tie
-    ({1: 5, 2: 5, 3: 6, 4: None}, None),  # plurality only
+    ({1: 5, 2: 5, 3: None, 4: None}, None),  # tied with skip
     ({1: None, 2: None, 3: 5}, None),  # skip wins
-    ({1: 5}, 5),  # majority of votes cast
+    ({1: 5}, 5),
     ({}, None),
 ])
 def test_day_vote(ballots, eliminated):
     game = make_game()
-    to_vote(game, 5, 6)
+    to_vote(game)
     for voter, choice in ballots.items():
         game.cast_vote(voter, choice)
     assert game.resolve_vote() == VoteResult(eliminated=eliminated)
     assert game.phase is Phase.NIGHT
 
 
-def test_one_revote():
+def test_one_revote_between_the_tied():
     game = make_game(tie_rule=TieRule.REVOTE)
-    to_vote(game, 5)
+    to_vote(game)
+    for voter, choice in {1: 5, 2: 6}.items():
+        game.cast_vote(voter, choice)
     assert game.resolve_vote() == VoteResult(revote=True)
-    assert game.phase is Phase.VOTE and game.ballots == {}
-    assert game.resolve_vote() == VoteResult()
+    assert game.nominees == [5, 6] and game.ballots == {}
+    with pytest.raises(GameError):
+        game.cast_vote(1, 7)
+    game.cast_vote(1, 5)
+    game.cast_vote(2, 6)
+    assert game.resolve_vote() == VoteResult()  # only one revote
     assert game.phase is Phase.NIGHT
+
+
+def test_skip_on_top_is_not_revoted():
+    game = make_game(tie_rule=TieRule.REVOTE)
+    to_vote(game)
+    game.cast_vote(1, None)
+    assert game.resolve_vote() == VoteResult()
 
 
 def test_vote_changes_and_validation():
     game = make_game()
-    to_vote(game, 5)
-    with pytest.raises(GameError):
-        game.cast_vote(1, 6)  # not a nominee
-    with pytest.raises(GameError):
-        game.cast_vote(99, 5)  # not playing
+    to_vote(game)
+    for voter, choice in [(1, 1), (1, 99), (99, 5)]:  # self, stranger, not playing
+        with pytest.raises(GameError):
+            game.cast_vote(voter, choice)
     game.cast_vote(1, 5)
     game.cast_vote(1, None)
     assert game.ballots == {1: None}
@@ -215,7 +197,7 @@ def test_doctor_self_save_but_not_twice_running():
     game.night_action(1, 3)
     game.night_action(3, 3)
     assert game.resolve_night() == NightResult(saved=3)
-    game.start_vote()
+    end_day(game)
     assert 3 not in game.night_targets(3)
 
 
@@ -231,15 +213,15 @@ def test_dead_cannot_act():
     to_second_night(game)
     game.night_action(1, 5)
     game.resolve_night()
-    with pytest.raises(GameError):
-        game.nominate(5, 1)
-    with pytest.raises(GameError):
-        game.nominate(1, 5)
+    game.start_vote()
+    for voter, choice in [(5, 1), (1, 5)]:
+        with pytest.raises(GameError):
+            game.cast_vote(voter, choice)
 
 
 def test_town_wins_by_voting_out_mafia():
     game = make_game(5)
-    to_vote(game, 1)
+    to_vote(game)
     for voter in (2, 3, 4):
         game.cast_vote(voter, 1)
     game.resolve_vote()
@@ -255,7 +237,7 @@ def test_mafia_wins_at_parity():
         game.night_action(1, victim)
         game.resolve_night()
         if game.phase is Phase.DAY:
-            game.start_vote()
+            end_day(game)
     assert (game.phase, game.winner) == (Phase.NIGHT, None)  # 1 mafia vs 2
     game.night_action(1, 3)
     game.resolve_night()
@@ -278,13 +260,11 @@ def test_random_games_finish(players, rules):
                         game.night_action(actor, rng.choice(targets))
                 game.resolve_night()
             elif game.phase is Phase.DAY:
-                nominee, a, b = rng.sample(living, 3)
-                game.nominate(a, nominee)
-                game.second(b, nominee)
                 game.start_vote()
             else:
                 for voter in living:
-                    game.cast_vote(voter, rng.choice([*game.nominees, None]))
+                    game.cast_vote(voter, rng.choice(
+                        [*(n for n in game.nominees if n != voter), None]))
                 game.resolve_vote()
         assert game.winner is not None, (players, seed)
         assert (game.winner is Team.TOWN) == (not game.living(Role.MAFIA))
