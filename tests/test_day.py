@@ -14,8 +14,7 @@ PEOPLE = [100, 101, 102, 103, 104, 105, 106]
 
 
 @pytest.fixture
-async def bot(monkeypatch):
-    monkeypatch.setattr(game_runner, "SECONDS_PER_EXTRA_PLAYER", 0)
+async def bot():
     bot = MafiaBot(Config(token="x"))
     await bot.setup_hook()
     bot.repo.record_start = AsyncMock(return_value=7)
@@ -26,6 +25,8 @@ async def bot(monkeypatch):
 
 
 async def started(bot, people=PEOPLE, total=7, **settings):
+    settings.setdefault("extra_player_seconds", 0)
+    settings.setdefault("first_night_seconds", 0)
     bot.repo.get_settings = AsyncMock(return_value=Settings(**settings))
     lobby = bot.lobbies.create(1, 50, people[0])
     for user_id in people[1:]:

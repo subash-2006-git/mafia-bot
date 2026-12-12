@@ -3,7 +3,6 @@ from fakes import Target
 
 from bot.client import MafiaBot
 from bot.engine import roles
-from bot.services import game_runner
 from bot.views import theme
 
 
@@ -20,12 +19,8 @@ def artwork(monkeypatch, tmp_path):
     return tmp_path
 
 
-@pytest.fixture(autouse=True)
-def no_wait_before_first_night(monkeypatch):
-    monkeypatch.setattr(game_runner, "FIRST_NIGHT_DELAY_SECONDS", 0)
-
-
 @pytest.fixture
 def two_mafia_at_seven(monkeypatch):
     """A second mafioso without needing ten players."""
-    monkeypatch.setattr(roles, "_ROLES_BY_SIZE", ((6, 1, 1), (9, 2, 1), (20, 3, 2)))
+    monkeypatch.setattr(roles, "BANDS", ((5, 6), (7, 9), (10, 20)))
+    monkeypatch.setattr(roles, "DEFAULT_ROLE_BANDS", ((1, 1, 1), (2, 1, 1), (3, 2, 2)))

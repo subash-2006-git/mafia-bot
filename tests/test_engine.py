@@ -4,7 +4,7 @@ from collections import Counter
 import pytest
 
 from bot.engine import (Game, GameError, MafiaRule, NightResult, Phase, Role, Rules,
-                        Team, TieRule, VoteResult, deal_roles)
+                        Team, TieRule, VoteResult, check_role_bands, deal_roles)
 
 
 def make_game(players=7, **rules):
@@ -295,4 +295,24 @@ def test_two_doctors_and_two_detectives():
     game.resolve_vote()
     assert victim not in game.night_targets(first) and checker in game.night_targets(first)
     assert checker not in game.night_targets(second) and victim in game.night_targets(second)
+
+
+def test_custom_role_table():
+    bands = ((1, 0, 2), (2, 1, 1), (3, 2, 2))
+    check_role_bands(bands)
+    counts = Counter(deal_roles(range(5), bands=bands).values())
+    assert (counts[Role.MAFIA], counts[Role.DOCTOR], counts[Role.DETECTIVE]) == (1, 0, 2)
+    assert Game(list(range(5)), Rules(role_bands=bands)).living(Role.DOCTOR) == []
+
+
+@pytest.mark.parametrize("bands", [
+    ((0, 1, 1), (2, 1, 1), (3, 2, 2)),   # no mafia
+    ((3, 1, 1), (2, 1, 1), (3, 2, 2)),   # mafia would win at once
+    ((1, 4, 1), (2, 1, 1), (3, 2, 2)),   # too many doctors
+    ((2, 3, 3), (2, 1, 1), (3, 2, 2)),   # more roles than players
+    ((1, 1, 1), (2, 1, 1)),
+])
+def test_bad_role_tables_are_refused(bands):
+    with pytest.raises(ValueError):
+        check_role_bands(bands)
 

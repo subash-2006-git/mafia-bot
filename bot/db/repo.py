@@ -4,13 +4,15 @@ Game bookkeeping and settings reads never raise: they log and fall back.
 Commands whose whole point is the database raise DatabaseUnavailable.
 """
 
+import json
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Collection, Mapping
 
 import asyncpg
 
-from bot.engine import MafiaRule, Role, Rules, Team, TieRule
+from bot.engine import MafiaRule, Role, RoleBands, Rules, Team, TieRule, check_role_bands
 
 log = logging.getLogger(__name__)
 
@@ -33,9 +35,34 @@ class Settings:
     mafia_rule: MafiaRule = MafiaRule.MAJORITY
     reveal_roles: bool = False
     voice: bool = True  # mute players in the host's voice channel
+    first_night_seconds: int = 15  # "Get ready" before night one
+    extra_player_seconds: int = 15  # added to discussion per living player over five
+    role_bands: RoleBands | None = None  # None = the default table
 
     def rules(self) -> Rules:
-        return Rules(self.mafia_rule, self.tie_rule, self.reveal_roles)
+        return Rules(self.mafia_rule, self.tie_rule, self.reveal_roles, self.role_bands)
+
+
+def _bands(value: str | None) -> RoleBands | None:
+    """A stored table that no longer passes the checks falls back to the default."""
+    if value is None:
+        return None
+    try:
+        bands = tuple(tuple(int(n) for n in row) for row in json.loads(value))
+        check_role_bands(bands)
+    except (ValueError, TypeError):
+        log.warning("Ignoring an invalid role table in the database.")
+        return None
+    return bands
+
+
+@dataclass(frozen=True)
+class GameRecord:
+    id: int
+    status: str
+    winner: str | None
+    started_at: datetime
+    players: int
 
 
 @dataclass(frozen=True)
@@ -89,14 +116,16 @@ class Repository:
             return Settings()
         return Settings(row["discussion_seconds"], row["vote_seconds"], row["night_seconds"],
                         TieRule(row["tie_rule"]), MafiaRule(row["mafia_vote_rule"]),
-                        row["reveal_roles"], row["voice"])
+                        row["reveal_roles"], row["voice"], row["first_night_seconds"],
+                        row["extra_player_seconds"], _bands(row["role_bands"]))
 
     async def save_settings(self, guild_id: int, settings: Settings) -> None:
         await self._run(lambda c: c.execute(
             """
             INSERT INTO guild_settings (guild_id, discussion_seconds, vote_seconds,
-                night_seconds, tie_rule, mafia_vote_rule, reveal_roles, voice)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                night_seconds, tie_rule, mafia_vote_rule, reveal_roles, voice,
+                first_night_seconds, extra_player_seconds, role_bands)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
             ON CONFLICT (guild_id) DO UPDATE SET
                 discussion_seconds = EXCLUDED.discussion_seconds,
                 vote_seconds = EXCLUDED.vote_seconds,
@@ -105,11 +134,16 @@ class Repository:
                 mafia_vote_rule = EXCLUDED.mafia_vote_rule,
                 reveal_roles = EXCLUDED.reveal_roles,
                 voice = EXCLUDED.voice,
+                first_night_seconds = EXCLUDED.first_night_seconds,
+                extra_player_seconds = EXCLUDED.extra_player_seconds,
+                role_bands = EXCLUDED.role_bands,
                 updated_at = now()
             """,
             guild_id, settings.discussion_seconds, settings.vote_seconds,
             settings.night_seconds, settings.tie_rule.value, settings.mafia_rule.value,
-            settings.reveal_roles, settings.voice))
+            settings.reveal_roles, settings.voice, settings.first_night_seconds,
+            settings.extra_player_seconds,
+            None if settings.role_bands is None else json.dumps(settings.role_bands)))
 
     # -- games -------------------------------------------------------------
 
@@ -197,3 +231,27 @@ class Repository:
             LIMIT $2
             """, guild_id, limit))
         return [LeaderboardEntry(**dict(row)) for row in rows]
+
+    # -- dashboard ---------------------------------------------------------
+
+    async def known_guilds(self) -> list[int]:
+        rows = await self._run(lambda c: c.fetch(
+            "SELECT guild_id FROM guild_settings UNION SELECT guild_id FROM games"))
+        return sorted(row["guild_id"] for row in rows)
+
+    async def recent_games(self, guild_id: int, limit: int = 20) -> list[GameRecord]:
+        rows = await self._run(lambda c: c.fetch(
+            """
+            SELECT g.id, g.status, g.winner, g.started_at, count(p.user_id) AS players
+            FROM games g LEFT JOIN game_players p ON p.game_id = g.id
+            WHERE g.guild_id = $1
+            GROUP BY g.id ORDER BY g.id DESC LIMIT $2
+            """, guild_id, limit))
+        return [GameRecord(**dict(row)) for row in rows]
+
+    async def needs_migration(self) -> bool:
+        found = await self._run(lambda c: c.fetchval(
+            "SELECT to_regclass('guild_settings') IS NOT NULL AND EXISTS ("
+            "SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('guild_settings') "
+            "AND attname = 'role_bands' AND NOT attisdropped)"))
+        return not found

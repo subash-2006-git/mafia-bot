@@ -71,6 +71,18 @@ each command twice.
 
 Everyone else is a Civilian.
 
+## Dashboard
+
+A settings and stats page that runs on your own computer:
+
+```
+python -m bot.db.migrate   # once, adds the columns it edits
+python -m dashboard        # then open http://127.0.0.1:8080
+```
+
+It uses the token and database in `.env`, so it edits the live bot's settings; changes
+apply from the next game. It has no sign-in, so it only listens on this computer.
+
 ## How a round goes
 
 Everything private happens in the game channel as replies only you can see. No DMs.

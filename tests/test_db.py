@@ -32,7 +32,8 @@ async def repo():
         try:
             # Never write outside the throwaway schema.
             assert await pool.fetchval("SELECT current_schema()") == schema
-            assert await migrate(pool) == ["001_init.sql", "002_voice.sql", "003_turn_time.sql"]
+            assert await migrate(pool) == ["001_init.sql", "002_voice.sql", "003_turn_time.sql",
+                                           "004_dashboard.sql"]
             assert await migrate(pool) == []
             yield Repository(pool)
         finally:
@@ -50,6 +51,18 @@ async def test_settings(repo):
     await repo.save_settings(10, Settings())
     assert await repo.get_settings(10) == Settings()
     assert await repo.get_settings(11) == Settings()
+
+
+async def test_dashboard_fields(repo):
+    assert await repo.needs_migration() is False
+    custom = Settings(first_night_seconds=30, extra_player_seconds=0,
+                      role_bands=((1, 0, 1), (3, 1, 1), (4, 3, 3)))
+    await repo.save_settings(12, custom)
+    assert await repo.get_settings(12) == custom
+    await repo.record_start(12, 100, 1, ROLES)
+    assert await repo.known_guilds() == [12]
+    (game,) = await repo.recent_games(12)
+    assert (game.status, game.winner, game.players) == ("active", None, 5)
 
 
 async def test_finished_games_count(repo):

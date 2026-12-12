@@ -8,7 +8,7 @@ from discord.app_commands import Choice, Range
 from discord.ext import commands
 
 from bot.db.repo import DatabaseUnavailable, Settings
-from bot.engine import MafiaRule, TieRule
+from bot.engine import BANDS, DEFAULT_ROLE_BANDS, MafiaRule, TieRule
 from bot.views.theme import COLOURS
 
 TIE_TEXT = {TieRule.NO_ELIMINATION: "nobody is eliminated", TieRule.REVOTE: "one more vote"}
@@ -16,21 +16,31 @@ MAFIA_TEXT = {MafiaRule.UNANIMOUS: "all who vote must agree",
               MafiaRule.MAJORITY: "the most picked dies; a tie kills nobody"}
 
 
+def role_table(settings: Settings) -> str:
+    return "; ".join(
+        f"{low}-{high}: {mafia} mafia, {doctors} doc, {detectives} det"
+        for (low, high), (mafia, doctors, detectives)
+        in zip(BANDS, settings.role_bands or DEFAULT_ROLE_BANDS))
+
+
 def settings_embed(settings: Settings, title: str) -> discord.Embed:
     return discord.Embed(title=f"⚙️ {title}", colour=COLOURS["info"], description="\n".join((
-        f"💬 **Discussion:** {settings.discussion_seconds}s for 5 players, +15s per extra",
+        f"💬 **Discussion:** {settings.discussion_seconds}s for 5 players, "
+        f"+{settings.extra_player_seconds}s per extra",
         f"🗳️ **Voting:** {settings.vote_seconds}s",
+        f"🌆 **Get ready:** {settings.first_night_seconds}s",
         f"🌙 **Night:** {settings.night_seconds}s per turn",
         f"⚖️ **Tie or no majority:** {TIE_TEXT[settings.tie_rule]}",
         f"🔪 **Mafia kill:** {MAFIA_TEXT[settings.mafia_rule]}",
         f"👁️ **Reveal a dead player's role:** {'yes' if settings.reveal_roles else 'no'}",
         f"🔊 **Voice muting:** "
-        f"{'on, when the host is in a voice channel' if settings.voice else 'off'}")))
+        f"{'on, when the host is in a voice channel' if settings.voice else 'off'}",
+        f"🎭 **Roles:** {role_table(settings)}")))
 
 
 @app_commands.command(name="settings", description="Show or change the game settings")
 @app_commands.describe(
-    discussion="Discussion seconds for 5 players (+15s per extra)", vote="Voting time in seconds",
+    discussion="Discussion seconds for 5 players (more players get longer)", vote="Voting time in seconds",
     night="Seconds each role gets at night", tie="What happens on a tie or no majority",
     mafia_vote="How the mafia agree on a kill", reveal_roles="Show a dead player's role",
     voice="Mute players in the host's voice channel")

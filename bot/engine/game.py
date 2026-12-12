@@ -11,7 +11,7 @@ from enum import Enum
 from typing import Sequence
 
 from bot.engine.resolution import MafiaRule, TieRule, leaders, mafia_target
-from bot.engine.roles import Role, Team, deal_roles
+from bot.engine.roles import Role, Team, deal_roles, RoleBands
 
 
 class GameError(Exception):
@@ -30,6 +30,7 @@ class Rules:
     mafia_rule: MafiaRule = MafiaRule.MAJORITY
     tie_rule: TieRule = TieRule.NO_ELIMINATION
     reveal_roles: bool = False  # show a dead player's role
+    role_bands: RoleBands | None = None  # None = the default table
 
 
 @dataclass
@@ -54,7 +55,7 @@ class VoteResult:
 class Game:
     def __init__(self, player_ids: Sequence[int], rules: Rules = Rules(),
                  rng: random.Random | None = None) -> None:
-        roles = deal_roles(player_ids, rng)
+        roles = deal_roles(player_ids, rng, rules.role_bands)
         self.players = {pid: Player(pid, role) for pid, role in roles.items()}
         self.rules = rules
         self.phase = Phase.NIGHT

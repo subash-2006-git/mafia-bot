@@ -20,10 +20,6 @@ from bot.views.theme import ROLE_EMOJI, card, embed
 
 log = logging.getLogger(__name__)
 
-# Time to read your role before the first night.
-FIRST_NIGHT_DELAY_SECONDS = 15
-# Discussion: the set time is for five players; each extra living player adds this.
-SECONDS_PER_EXTRA_PLAYER = 15
 HIDE_AFTER_SECONDS = 5 * 60
 
 
@@ -151,10 +147,11 @@ async def before_first_night(bot, lobby: Lobby) -> None:
     """Everyone is silent, in chat and voice, while they read their roles."""
     await set_speakers(lobby.channels, lobby.members, chat=(), thread=())
     await mute(bot, lobby, set(lobby.members))
+    seconds = lobby.settings.first_night_seconds
     await lobby.channels.channel.send(**card(
         "night", "🌆 Get ready",
-        f"👇 Check your role with **My role**.\n⏳ Night falls {_deadline(FIRST_NIGHT_DELAY_SECONDS)}."))
-    await asyncio.sleep(FIRST_NIGHT_DELAY_SECONDS)
+        f"👇 Check your role with **My role**.\n⏳ Night falls {_deadline(seconds)}."))
+    await asyncio.sleep(seconds)
 
 
 async def play_night(bot, lobby: Lobby) -> NightResult:
@@ -237,14 +234,16 @@ def _deadline(seconds: int) -> str:
     return f"<t:{int(time.time()) + seconds}:R>"
 
 
-def discussion_time(base: int, living: int) -> int:
-    return base + SECONDS_PER_EXTRA_PLAYER * max(0, living - MIN_PLAYERS)
+def discussion_time(base: int, living: int, extra: int = 15) -> int:
+    """The set time is for five players; each extra living player adds to it."""
+    return base + extra * max(0, living - 5)
 
 
 async def play_day(bot, lobby: Lobby) -> None:
     """Discussion and voting share one window. Ends in night or a finished game."""
     game, channel = lobby.game, lobby.channels.channel
-    seconds = (discussion_time(lobby.settings.discussion_seconds, len(game.living()))
+    seconds = (discussion_time(lobby.settings.discussion_seconds, len(game.living()),
+                               lobby.settings.extra_player_seconds)
                + lobby.settings.vote_seconds)
     day = game.round
     game.start_vote()

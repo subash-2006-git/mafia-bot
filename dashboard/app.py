@@ -1,0 +1,115 @@
+"""Routes. There is no sign-in, so the server listens on this computer only, answers
+only to its own local address, and accepts only forms it served itself."""
+
+import secrets
+
+from aiohttp import web
+
+from bot.db.repo import DatabaseUnavailable, Repository, Settings
+from dashboard import forms, pages
+
+REPO = web.AppKey("repo", Repository)
+DIRECTORY = web.AppKey("directory", object)
+TOKEN = web.AppKey("token", str)
+HOSTS = web.AppKey("hosts", set)
+
+HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
+                               "form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
+}
+
+
+@web.middleware
+async def guard(request: web.Request, handler):
+    # A website that points its own name at 127.0.0.1 still sends that name here.
+    if request.host not in request.app[HOSTS]:
+        raise web.HTTPForbidden(text="Open the dashboard by its local address.")
+    try:
+        response = await handler(request)
+    except DatabaseUnavailable:
+        response = _page({}, None, "settings", pages.note(
+            "The database can't be reached. Nothing was changed. Try again in a moment.", "bad"))
+    response.headers.update(HEADERS)
+    return response
+
+
+def _page(guilds, guild_id, tab, body) -> web.Response:
+    return web.Response(text=pages.layout(guilds, guild_id, tab, body), content_type="text/html")
+
+
+async def _guilds(app: web.Application) -> dict[int, str]:
+    """The bot's servers; if Discord can't be asked, those the database knows."""
+    return (await app[DIRECTORY].guilds()
+            or {g: f"Server {g}" for g in await app[REPO].known_guilds()})
+
+
+async def _guild(request: web.Request) -> tuple[dict[int, str], int]:
+    guilds = await _guilds(request.app)
+    guild_id = int(request.match_info["guild"])
+    if guild_id not in guilds:
+        raise web.HTTPNotFound(text="The bot isn't in that server.")
+    return guilds, guild_id
+
+
+async def index(request: web.Request) -> web.Response:
+    guilds = await _guilds(request.app)
+    if guilds:
+        raise web.HTTPFound(f"/g/{next(iter(guilds))}/settings")
+    return _page({}, None, "settings", pages.note("The bot isn't in any server yet."))
+
+
+async def _settings_page(request: web.Request, message: str = "", kind: str = "",
+                         shown: Settings | None = None) -> web.Response:
+    guilds, guild_id = await _guild(request)
+    repo = request.app[REPO]
+    if await repo.needs_migration():
+        return _page(guilds, guild_id, "settings", pages.note(
+            "The database needs an update first: run  python -m bot.db.migrate", "bad"))
+    settings = shown or await repo.load_settings(guild_id)
+    body = (pages.note(message, kind) if message else "") + pages.settings_form(
+        settings, request.app[TOKEN])
+    return _page(guilds, guild_id, "settings", body)
+
+
+async def show_settings(request: web.Request) -> web.Response:
+    return await _settings_page(request)
+
+
+async def save_settings(request: web.Request) -> web.Response:
+    data = await request.post()
+    if not secrets.compare_digest(str(data.get("token", "")).encode(),
+                                  request.app[TOKEN].encode()):
+        raise web.HTTPForbidden(text="This page is out of date. Reload it and try again.")
+    _, guild_id = await _guild(request)
+    try:
+        settings = Settings() if data.get("action") == "reset" else forms.parse(data)
+    except ValueError as error:
+        return await _settings_page(request, f"Not saved. {error}", "bad")
+    repo = request.app[REPO]
+    if await repo.needs_migration():
+        return await _settings_page(request)
+    await repo.save_settings(guild_id, settings)
+    return await _settings_page(request, "Saved. It applies from the next game.", "good")
+
+
+async def show_stats(request: web.Request) -> web.Response:
+    guilds, guild_id = await _guild(request)
+    repo = request.app[REPO]
+    leaders = await repo.leaderboard(guild_id)
+    games = await repo.recent_games(guild_id)
+    names = await request.app[DIRECTORY].names(guild_id, [e.user_id for e in leaders])
+    return _page(guilds, guild_id, "stats", pages.stats(leaders, games, names))
+
+
+def create_app(repo: Repository, directory, port: int) -> web.Application:
+    app = web.Application(middlewares=[guard], client_max_size=64 * 1024)
+    app[REPO], app[DIRECTORY] = repo, directory
+    app[TOKEN] = secrets.token_urlsafe(32)
+    app[HOSTS] = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    app.router.add_get("/", index)
+    app.router.add_get(r"/g/{guild:\d{1,20}}/settings", show_settings)
+    app.router.add_post(r"/g/{guild:\d{1,20}}/settings", save_settings)
+    app.router.add_get(r"/g/{guild:\d{1,20}}/stats", show_stats)
+    return app

@@ -3,10 +3,12 @@
 from bot.engine.game import (Game, GameError, NightResult, Phase, Player, Rules,
                              VoteResult)
 from bot.engine.resolution import MafiaRule, TieRule
-from bot.engine.roles import MAX_PLAYERS, MIN_PLAYERS, Role, Team, deal_roles, mafia_count
+from bot.engine.roles import (BANDS, DEFAULT_ROLE_BANDS, MAX_PLAYERS, MAX_SPECIALS, MIN_PLAYERS,
+                              Role, RoleBands, Team, check_role_bands, deal_roles,
+                              role_counts)
 
 __all__ = [
-    "Game", "GameError", "MafiaRule", "MAX_PLAYERS", "MIN_PLAYERS", "NightResult",
-    "Phase", "Player", "Role", "Rules", "Team", "TieRule", "VoteResult", "deal_roles",
-    "mafia_count",
+    "BANDS", "DEFAULT_ROLE_BANDS", "Game", "GameError", "MafiaRule", "MAX_PLAYERS",
+    "MAX_SPECIALS", "MIN_PLAYERS", "NightResult", "Phase", "Player", "Role", "RoleBands",
+    "Rules", "Team", "TieRule", "VoteResult", "check_role_bands", "deal_roles", "role_counts",
 ]

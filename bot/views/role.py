@@ -2,7 +2,7 @@
 
 import discord
 
-from bot.engine import Role, mafia_count
+from bot.engine import Role
 from bot.services.lobby import Lobby
 from bot.views.common import SafeView
 from bot.views.theme import ROLE_EMOJI, card
@@ -24,7 +24,7 @@ def intro_card(lobby: Lobby) -> dict:
     players = ", ".join(lobby.mention(user_id) for user_id in lobby.players)
     return card(
         "lobby", "🎭 Mafia",
-        f"👥 {players}\n\n🔪 {mafia_count(len(lobby.players))} mafia are among you.\n"
+        f"👥 {players}\n\n🔪 {len(lobby.game.living(Role.MAFIA))} mafia are among you.\n"
         "👇 Press **My role**; only you will see the answer.")
 
 
