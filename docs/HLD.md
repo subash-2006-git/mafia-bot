@@ -39,7 +39,7 @@ The article leaves several points open. These are my defaults.
 3. **My role** button shows your role privately (no DMs needed).
 4. **Night:** chat is locked. Everyone presses **Night action**; each gets a private menu or "you are asleep", so clicks don't expose roles.
 5. **Day:** chat opens; nominate, second and vote with menus and buttons. Eliminated players lose chat access.
-6. End: winner and all roles are revealed, stats saved, the channel is removed after a delay.
+6. End: winner and all roles are revealed, stats saved, the channel is kept and becomes admin-only after a delay.
 
 ## Layout and components (build order)
 ```
@@ -68,7 +68,7 @@ db/migrations/, tests/
 - `games`: id, guild_id, channel_id, host_id, status, winner, started_at, ended_at
 - `game_players`: game_id, user_id, role, survived, won (PK game_id + user_id)
 
-Stats are computed from these tables; all lookups are scoped by guild_id. On startup, games still marked active are cancelled and their channels removed.
+Stats are computed from these tables; all lookups are scoped by guild_id. On startup, games still marked active are cancelled and their channels made admin-only.
 
 ## Discord surface
 - **Commands:** `/mafia create|cancel|status|help|stats|leaderboard`; `/mafia settings` (Manage Server only); cancel is for the host or a moderator.

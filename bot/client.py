@@ -10,7 +10,7 @@ from discord.ext import commands
 from bot.config import Config
 from bot.db.pool import create_pool
 from bot.db.repo import Repository
-from bot.services.channels import delete_channel
+from bot.services.channels import archive_channel
 from bot.services.errors import tell_user
 from bot.services.lobby import LobbyManager
 
@@ -39,7 +39,7 @@ class MafiaBot(commands.Bot):
         self.sync_global = sync_global
         self.repo = Repository(None)
         self.lobbies = LobbyManager()
-        self.pending_deletes: dict = {}  # finished game channels -> task
+        self.pending_archives: dict = {}  # finished game channels -> task
         # Extensions add their subcommands to this group.
         self.mafia = app_commands.Group(name="mafia", description="Play Mafia", guild_only=True)
         self.tree.add_command(self.mafia)
@@ -62,20 +62,23 @@ class MafiaBot(commands.Bot):
             # The message could contain the URL, so it is not logged.
             log.error("DATABASE_URL is not a valid Postgres URL: stats and settings are off.")
 
-    def schedule_delete(self, channel: discord.TextChannel, delay: float) -> None:
+    async def archive(self, channel: discord.TextChannel) -> None:
+        await archive_channel(channel, self.user.id)
+
+    def schedule_archive(self, channel: discord.TextChannel, delay: float) -> None:
         async def later() -> None:
             await asyncio.sleep(delay)
-            await delete_channel(channel)
-            self.pending_deletes.pop(channel, None)
+            await self.archive(channel)
+            self.pending_archives.pop(channel, None)
 
-        self.pending_deletes[channel] = asyncio.create_task(later())
+        self.pending_archives[channel] = asyncio.create_task(later())
 
     async def close(self) -> None:
-        # Shutting down: delete finished channels now rather than leaving them behind.
-        for channel, task in list(self.pending_deletes.items()):
+        # Shutting down: hide finished channels now rather than leaving them open.
+        for channel, task in list(self.pending_archives.items()):
             task.cancel()
-            await delete_channel(channel)
-        self.pending_deletes.clear()
+            await self.archive(channel)
+        self.pending_archives.clear()
         for lobby in self.lobbies.all():
             if lobby.task is not None:
                 lobby.task.cancel()
@@ -94,8 +97,8 @@ class MafiaBot(commands.Bot):
             except discord.HTTPException as error:
                 log.warning("Could not reach old game channel %s: %s", channel_id, error)
                 continue
-            await delete_channel(channel)
-            log.info("Removed a leftover game channel in server %s", guild_id)
+            await self.archive(channel)
+            log.info("Hid a leftover game channel in server %s", guild_id)
 
     async def on_command_error_reply(self, interaction: discord.Interaction,
                                      error: app_commands.AppCommandError) -> None:

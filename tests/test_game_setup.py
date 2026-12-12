@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
-from fakes import Target, make_lobby_channel
+from fakes import Target, hidden, make_lobby_channel
 
 from bot.client import MafiaBot
 from bot.config import Config
@@ -111,7 +111,8 @@ async def test_cancel_during_setup(bot):
 
     channel.guild.create_text_channel.side_effect = cancel_meanwhile
     assert await start_game(bot, lobby, channel) is False
-    game_channel.delete.assert_awaited_once()
+    assert hidden(game_channel)
+    game_channel.delete.assert_not_awaited()
     bot.repo.record_start.assert_not_awaited()
 
 
@@ -120,7 +121,10 @@ async def test_teardown_is_repeatable(bot):
     await start_game(bot, lobby, channel)
     await teardown(bot, lobby)
     await teardown(bot, lobby)
-    channel.guild.create_text_channel.return_value.delete.assert_awaited_once()
+    game_channel = channel.guild.create_text_channel.return_value
+    game_channel.edit.assert_awaited_once()
+    assert hidden(game_channel)
+    game_channel.delete.assert_not_awaited()
     assert [c.args[0] for c in bot.repo.cancel_game.await_args_list] == [7, None]
 
 

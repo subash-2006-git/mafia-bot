@@ -63,11 +63,14 @@ each command twice.
 
 ## Good to know
 
-- Games live in memory. Restarting the bot cancels them and removes their channels.
+- Games live in memory. Restarting the bot cancels them.
+- Game channels are never deleted. Five minutes after a game ends, or at once when it is
+  cancelled, the channel becomes admin-only. Delete old ones by hand when you like
+  (Discord allows 50 channels in a category).
 - Run **one** copy of the bot per database. A second copy would cancel the first one's games.
-- Test games (with `/mafia-fill`) are not saved, so delete a leftover test channel by hand.
+- Test games (with `/mafia-fill`) are not saved, so hide or delete a leftover test channel by hand.
   The same applies to any game started while the database was down, and to a
-  finished game's channel if the bot is killed before removing it.
+  finished game's channel if the bot is killed before hiding it.
 - Server admins can see the mafia thread and write in locked channels.
 
 ## Hosting

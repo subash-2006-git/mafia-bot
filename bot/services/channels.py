@@ -117,3 +117,25 @@ async def delete_channel(channel: discord.TextChannel) -> None:
         pass
     except discord.HTTPException as error:
         log.warning("Could not delete game channel %s: %s", channel.id, error)
+
+
+async def archive_channel(channel: discord.TextChannel, bot_id: int) -> None:
+    """Keep the channel but hide it from everyone except administrators.
+
+    Administrators ignore overwrites, so hiding it from @everyone and dropping the
+    players' overwrites is enough. Plain IDs are used because after a restart the
+    server isn't cached yet. The @everyone role has the server's ID.
+    """
+    overwrites = {
+        discord.Object(channel.guild.id, type=discord.Role):
+            discord.PermissionOverwrite(view_channel=False),
+        discord.Object(bot_id, type=discord.Member):
+            discord.PermissionOverwrite(view_channel=True, send_messages=True,
+                                        manage_channels=True),
+    }
+    try:
+        await channel.edit(overwrites=overwrites, reason="Mafia game over")
+    except discord.NotFound:
+        pass
+    except discord.HTTPException as error:
+        log.warning("Could not hide game channel %s: %s", channel.id, error)

@@ -2,7 +2,7 @@ import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
-from fakes import make_lobby_channel
+from fakes import hidden, make_lobby_channel
 
 from bot.client import MafiaBot
 from bot.config import Config
@@ -144,8 +144,17 @@ async def test_fakes_leave_a_nomination_slot(bot):
     assert lobby.game.nominees == [nominee]
 
 
-async def test_finish_saves_and_deletes(bot, monkeypatch):
-    monkeypatch.setattr(game_runner, "DELETE_AFTER_SECONDS", 0)
+async def test_unseconded_fake_nomination_is_announced(bot, monkeypatch):
+    # With few players left there may be nobody to second it; the channel must still hear.
+    monkeypatch.setattr(game_runner, "fake_second", lambda lobby, nominee: False)
+    lobby = await started(bot, people=[100], discussion_seconds=0)
+    lobby.game.resolve_night()
+    await game_runner.play_day(bot, lobby)
+    assert "was nominated. It needs a second." in sent(lobby)
+
+
+async def test_finish_saves_and_hides_the_channel(bot, monkeypatch):
+    monkeypatch.setattr(game_runner, "HIDE_AFTER_SECONDS", 0)
     lobby = await started(bot, discussion_seconds=5, vote_seconds=5)
     game, channel = lobby.game, lobby.channels.channel
     mafia = [p.id for p in game.living(Role.MAFIA)]
@@ -168,15 +177,17 @@ async def test_finish_saves_and_deletes(bot, monkeypatch):
     assert bot.lobbies.get(1) is None  # a new game can start
     assert "wins" in channel.send.await_args.kwargs["embed"].title
     await settle()
-    channel.delete.assert_awaited_once()
+    assert hidden(channel)
+    channel.delete.assert_not_awaited()
     bot.repo.cancel_game.assert_not_awaited()
 
 
-async def test_shutdown_deletes_finished_channels(bot):
+async def test_shutdown_hides_finished_channels(bot):
     channel = AsyncMock()
-    bot.schedule_delete(channel, 60)
+    channel.guild.id = 1
+    bot.schedule_archive(channel, 60)
     await bot.close()
-    channel.delete.assert_awaited_once()
+    assert hidden(channel)
 
 
 @pytest.mark.parametrize("run", range(20))

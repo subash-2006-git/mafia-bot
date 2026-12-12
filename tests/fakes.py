@@ -15,12 +15,14 @@ class Target:
 
 def make_lobby_channel(permissions=None):
     guild = MagicMock()
+    guild.id = 1
     guild.me = Target(999)
     guild.default_role = Target(1)
     guild.fetch_member = AsyncMock(side_effect=Target)
 
     game_channel = AsyncMock()
     game_channel.id = 500
+    game_channel.guild = guild
     game_channel.mention = "<#500>"
     game_channel.create_thread.return_value = AsyncMock()
     guild.create_text_channel = AsyncMock(return_value=game_channel)
@@ -32,3 +34,10 @@ def make_lobby_channel(permissions=None):
     channel.permissions_for.return_value = (
         permissions if permissions is not None else discord.Permissions.all())
     return channel
+
+
+def hidden(channel) -> bool:
+    """Whether the last edit made the channel admin-only."""
+    overwrites = channel.edit.await_args.kwargs["overwrites"]
+    views = {target.id: o.view_channel for target, o in overwrites.items()}
+    return views == {channel.guild.id: False, 999: True}

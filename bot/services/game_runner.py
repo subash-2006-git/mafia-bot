@@ -7,7 +7,7 @@ import time
 import discord
 
 from bot.engine import Game, NightResult, Phase, Role, Team, VoteResult
-from bot.services.channels import (create_game_channels, delete_channel, missing_permissions,
+from bot.services.channels import (create_game_channels, missing_permissions,
                                    remove_from_thread, set_speakers)
 from bot.services.lobby import Lobby
 from bot.services.fake_players import (fake_actions, fake_nomination, fake_second,
@@ -19,7 +19,7 @@ from bot.views.role import RoleView, intro_embed
 log = logging.getLogger(__name__)
 
 FIRST_NIGHT_SECONDS = 30
-DELETE_AFTER_SECONDS = 5 * 60
+HIDE_AFTER_SECONDS = 5 * 60
 
 
 class SetupError(Exception):
@@ -169,8 +169,10 @@ async def play_day(bot, lobby: Lobby) -> None:
         f"Up to two seconded players go to a vote. Discussion ends {_deadline(seconds)}.",
         view=view)
     nominee = fake_nomination(lobby)
-    if nominee is not None and fake_second(lobby, nominee):
-        await channel.send(f"{lobby.mention(nominee)} was nominated and seconded.")
+    if nominee is not None:
+        state = ("nominated and seconded." if fake_second(lobby, nominee)
+                 else "nominated. It needs a second.")
+        await channel.send(f"{lobby.mention(nominee)} was {state}")
     await _wait(lobby.day_done, seconds)
     view.stop()
     await message.edit(view=None)
@@ -240,17 +242,17 @@ async def finish_game(bot, lobby: Lobby) -> None:
     game_id, lobby.game_id = lobby.game_id, None  # so teardown can't cancel it
     await bot.repo.finish_game(game_id, game.winner, [p.id for p in game.living()])
     bot.lobbies.remove(lobby)
-    bot.schedule_delete(channels.channel, DELETE_AFTER_SECONDS)
+    bot.schedule_archive(channels.channel, HIDE_AFTER_SECONDS)
     everyone = set(lobby.members)
     await set_speakers(channels, lobby.members, chat=everyone, thread=everyone)
     await channels.channel.send(embed=discord.Embed(
         title=f"{winner} wins!",
-        description=f"{roles}\n\nThis channel is deleted "
-                    f"{_deadline(DELETE_AFTER_SECONDS)}."))
+        description=f"{roles}\n\nThis channel becomes admin-only "
+                    f"{_deadline(HIDE_AFTER_SECONDS)}."))
 
 
 async def teardown(bot, lobby: Lobby) -> None:
-    """Cancel the database record and delete the channel. Safe to call twice."""
+    """Cancel the database record and hide the channel. Safe to call twice."""
     task, lobby.task = lobby.task, None
     if task is not None and task is not asyncio.current_task():
         task.cancel()
@@ -258,4 +260,4 @@ async def teardown(bot, lobby: Lobby) -> None:
     channels, lobby.channels = lobby.channels, None
     await bot.repo.cancel_game(game_id)
     if channels is not None:
-        await delete_channel(channels.channel)
+        await bot.archive(channels.channel)

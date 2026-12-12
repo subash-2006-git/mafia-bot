@@ -30,7 +30,7 @@ def http_error(cls=discord.HTTPException, status=500):
     return cls(MagicMock(status=status), "no")
 
 
-async def test_leftover_games_are_removed(bot):
+async def test_leftover_games_are_hidden(bot):
     bot.repo = AsyncMock(spec=Repository)
     bot.repo.pool = None
     bot.repo.cancel_unfinished.return_value = [(1, 10), (2, 20), (3, 30)]
@@ -38,8 +38,9 @@ async def test_leftover_games_are_removed(bot):
     bot.fetch_channel = AsyncMock(
         side_effect=[first, http_error(discord.NotFound, 404), third])
     await bot.clean_up_unfinished()
-    first.delete.assert_awaited_once()
-    third.delete.assert_awaited_once()
+    first.edit.assert_awaited_once()
+    third.edit.assert_awaited_once()
+    first.delete.assert_not_awaited()
 
 
 async def test_stale_button_gets_an_answer(bot):
