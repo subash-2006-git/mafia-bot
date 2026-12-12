@@ -75,10 +75,25 @@ each command twice.
 
 ## Hosting
 
-On your own PC the bot is online only while the command runs. For a VPS or a
-service such as Railway or Fly.io, run `python -m bot` as a single worker (no web
-port needed), set the `.env` names as environment variables, and run the
-migration once. Remove `DEV_GUILD_ID` there and use `--sync` when commands change.
+On your own PC the bot is online only while the command runs. Wherever it runs,
+keep **one** copy, and stop the local one once it is hosted.
+
+On [Render](https://render.com):
+
+| Setting | Value |
+|---|---|
+| Build command | `pip install -r requirements.txt && python -m bot.db.migrate` |
+| Start command | `python -m bot` |
+| Environment | `PYTHON_VERSION=3.11.9`, `DISCORD_TOKEN`, `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, optionally `DEV_GUILD_ID` |
+
+- **Background Worker** (paid): nothing else to do.
+- **Free Web Service**: when `PORT` is set (Render sets it), the bot serves a small
+  page at `/` that answers `ok`. A free service sleeps after 15 minutes without
+  incoming traffic, so have an uptime monitor request the service URL every
+  5 to 10 minutes. Free plan limits still apply.
+
+Without `DEV_GUILD_ID`, run once with `python -m bot --sync` to publish the commands.
+Each redeploy or restart cancels games in progress.
 
 ## Tests
 

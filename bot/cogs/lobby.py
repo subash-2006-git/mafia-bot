@@ -6,7 +6,7 @@ from discord.ext import commands
 
 from bot.services.game_runner import teardown
 from bot.services.lobby import LobbyError
-from bot.views.lobby import LobbyView, close_message, lobby_embed, player_list
+from bot.views.lobby import LobbyView, close_message, lobby_card, player_list
 
 
 @app_commands.command(name="create", description="Open a Mafia lobby in this channel")
@@ -24,7 +24,7 @@ async def create(interaction: discord.Interaction) -> None:
         return
     view = LobbyView(bot, lobby)
     try:
-        await interaction.response.send_message(embed=lobby_embed(lobby), view=view)
+        await interaction.response.send_message(**lobby_card(lobby), view=view)
     except discord.HTTPException:
         view.stop()
         bot.lobbies.remove(lobby)

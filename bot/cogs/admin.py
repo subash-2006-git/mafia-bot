@@ -9,6 +9,7 @@ from discord.ext import commands
 
 from bot.db.repo import DatabaseUnavailable, Settings
 from bot.engine import MafiaRule, TieRule
+from bot.views.theme import COLOURS
 
 TIE_TEXT = {TieRule.NO_ELIMINATION: "nobody is eliminated", TieRule.REVOTE: "one more vote"}
 MAFIA_TEXT = {MafiaRule.UNANIMOUS: "all who vote must agree",
@@ -16,13 +17,13 @@ MAFIA_TEXT = {MafiaRule.UNANIMOUS: "all who vote must agree",
 
 
 def settings_embed(settings: Settings, title: str) -> discord.Embed:
-    return discord.Embed(title=title, description="\n".join((
-        f"**Discussion:** {settings.discussion_seconds}s",
-        f"**Voting:** {settings.vote_seconds}s",
-        f"**Night:** {settings.night_seconds}s",
-        f"**Tie or no majority:** {TIE_TEXT[settings.tie_rule]}",
-        f"**Mafia kill:** {MAFIA_TEXT[settings.mafia_rule]}",
-        f"**Reveal a dead player's role:** {'yes' if settings.reveal_roles else 'no'}")))
+    return discord.Embed(title=f"⚙️ {title}", colour=COLOURS["info"], description="\n".join((
+        f"💬 **Discussion:** {settings.discussion_seconds}s",
+        f"🗳️ **Voting:** {settings.vote_seconds}s",
+        f"🌙 **Night:** {settings.night_seconds}s",
+        f"⚖️ **Tie or no majority:** {TIE_TEXT[settings.tie_rule]}",
+        f"🔪 **Mafia kill:** {MAFIA_TEXT[settings.mafia_rule]}",
+        f"👁️ **Reveal a dead player's role:** {'yes' if settings.reveal_roles else 'no'}")))
 
 
 @app_commands.command(name="settings", description="Show or change the game settings")

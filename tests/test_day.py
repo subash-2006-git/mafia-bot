@@ -2,7 +2,7 @@ import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
-from fakes import hidden, make_lobby_channel
+from fakes import hidden, make_lobby_channel, text_of
 
 from bot.client import MafiaBot
 from bot.config import Config
@@ -49,8 +49,7 @@ def edited(mock):
 
 
 def sent(lobby):
-    return " | ".join(str(c.args[0]) for c in lobby.channels.channel.send.await_args_list
-                      if c.args)
+    return " | ".join(map(text_of, lobby.channels.channel.send.await_args_list))
 
 
 async def settle():

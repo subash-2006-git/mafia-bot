@@ -7,9 +7,9 @@ from bot.services.fake_players import fake_actions
 from bot.views.common import PhaseView, SafeView
 
 PROMPTS = {
-    Role.MAFIA: "Who should the Mafia kill?",
-    Role.DOCTOR: "Who do you want to protect?",
-    Role.DETECTIVE: "Who do you want to check?",
+    Role.MAFIA: "🔪 Who should the Mafia kill?",
+    Role.DOCTOR: "💉 Who do you want to protect?",
+    Role.DETECTIVE: "🔍 Who do you want to check?",
 }
 ASLEEP = "You are asleep. 💤"
 
@@ -18,7 +18,8 @@ class NightView(PhaseView):
     phase = Phase.NIGHT
     over = "This night is over."
 
-    @discord.ui.button(label="Night action", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Night action", emoji="🌙",
+                       style=discord.ButtonStyle.primary)
     async def act(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         user_id = interaction.user.id
         refusal = self.refusal(user_id)
@@ -64,11 +65,11 @@ class TargetView(SafeView):
         name = discord.utils.escape_markdown(lobby.name(target))
         if role is Role.DETECTIVE:
             verdict = "**is** in the Mafia" if found else "is **not** in the Mafia"
-            await interaction.response.edit_message(content=f"{name} {verdict}.", view=None)
+            await interaction.response.edit_message(content=f"🔍 {name} {verdict}.", view=None)
         else:
             verb = "kill" if role is Role.MAFIA else "protect"
             await interaction.response.edit_message(
-                content=f"You chose to {verb} **{name}**. You can change this "
+                content=f"✅ You chose to {verb} **{name}**. You can change this "
                         "until the night ends.")
         fake_actions(lobby)
         if game.night_complete():

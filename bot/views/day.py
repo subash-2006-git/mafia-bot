@@ -6,6 +6,7 @@ from bot.engine import GameError, Phase
 from bot.engine.game import MAX_NOMINEES
 from bot.services.fake_players import fake_second
 from bot.views.common import PhaseView, SafeView
+from bot.views.theme import card, embed
 
 
 def safe_name(lobby, user_id: int) -> str:
@@ -43,7 +44,8 @@ class DayView(PhaseView):
         await interaction.response.send_message(
             prompt, view=PlayerMenu(self.lobby, targets, chosen), ephemeral=True)
 
-    @discord.ui.button(label="Nominate", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Nominate", emoji="👉",
+                       style=discord.ButtonStyle.primary)
     async def nominate_button(self, interaction: discord.Interaction,
                               button: discord.ui.Button) -> None:
         game = self.lobby.game
@@ -52,7 +54,8 @@ class DayView(PhaseView):
         await self._offer(interaction, targets, "Who do you want to nominate?",
                           self.nominate, "Everyone is already nominated.")
 
-    @discord.ui.button(label="Second", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Second", emoji="🤝",
+                       style=discord.ButtonStyle.secondary)
     async def second_button(self, interaction: discord.Interaction,
                             button: discord.ui.Button) -> None:
         game, user_id = self.lobby.game, interaction.user.id
@@ -64,9 +67,10 @@ class DayView(PhaseView):
     async def nominate(self, interaction: discord.Interaction, target: int) -> None:
         if not await self._act(interaction, self.lobby.game.nominate, target, "You nominated"):
             return
-        await self.lobby.channels.channel.send(
+        await self.lobby.channels.channel.send(**card(
+            "day", "👉 Nomination",
             f"{self.lobby.mention(interaction.user.id)} nominated "
-            f"{self.lobby.mention(target)}. It needs a second.")
+            f"{self.lobby.mention(target)}. It needs a second."))
         if fake_second(self.lobby, target):
             await self._seconded(target)
 
@@ -87,16 +91,17 @@ class DayView(PhaseView):
 
     async def _seconded(self, target: int) -> None:
         full = len(self.lobby.game.nominees) >= MAX_NOMINEES
-        await self.lobby.channels.channel.send(
+        await self.lobby.channels.channel.send(**card(
+            "day", "🤝 Seconded",
             f"{self.lobby.mention(target)}'s nomination is seconded."
-            + (" Time to vote." if full else ""))
+            + (" Time to vote." if full else "")))
         if full:
             self.lobby.day_done.set()
 
 
 def vote_status(lobby) -> str:
     game = lobby.game
-    return f"{len(game.ballots)} of {len(game.living())} have voted."
+    return f"🗳️ {len(game.ballots)} of {len(game.living())} have voted."
 
 
 class VoteView(PhaseView):
@@ -108,11 +113,12 @@ class VoteView(PhaseView):
         self.header = header
         for nominee in lobby.game.nominees:
             self._add(f"Eliminate {lobby.name(nominee)}"[:80], nominee,
-                      discord.ButtonStyle.danger)
-        self._add("Skip", None, discord.ButtonStyle.secondary)
+                      discord.ButtonStyle.danger, "⚰️")
+        self._add("Skip", None, discord.ButtonStyle.secondary, "⏭️")
 
-    def _add(self, label: str, choice: int | None, style: discord.ButtonStyle) -> None:
-        button = discord.ui.Button(label=label, style=style)
+    def _add(self, label: str, choice: int | None, style: discord.ButtonStyle,
+             emoji: str) -> None:
+        button = discord.ui.Button(label=label, style=style, emoji=emoji)
 
         async def pressed(interaction: discord.Interaction) -> None:
             await self.vote(interaction, choice)
@@ -129,7 +135,7 @@ class VoteView(PhaseView):
         game.cast_vote(interaction.user.id, choice)
         done = game.all_voted()
         await interaction.response.edit_message(
-            content=f"{self.header}\n{vote_status(self.lobby)}")
+            embed=embed("vote", "⚖️ Vote", f"{self.header}\n{vote_status(self.lobby)}"))
         picked = "skip" if choice is None else safe_name(self.lobby, choice)
         await interaction.followup.send(
             f"Your vote: **{picked}**. You can change it until voting ends.", ephemeral=True)

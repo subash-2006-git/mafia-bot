@@ -41,3 +41,12 @@ def hidden(channel) -> bool:
     overwrites = channel.edit.await_args.kwargs["overwrites"]
     views = {target.id: o.view_channel for target, o in overwrites.items()}
     return views == {channel.guild.id: False, 999: True}
+
+
+def text_of(call) -> str:
+    """Everything readable in a sent message, plain or card."""
+    parts = [str(arg) for arg in call.args]
+    card = call.kwargs.get("embed")
+    if card is not None:
+        parts += [card.title or "", card.description or ""]
+    return " ".join(parts)

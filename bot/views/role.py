@@ -5,6 +5,7 @@ import discord
 from bot.engine import Role, mafia_count
 from bot.services.lobby import Lobby
 from bot.views.common import SafeView
+from bot.views.theme import ROLE_EMOJI, card
 
 ROLE_TEXT = {
     Role.MAFIA: "Each night, agree with your team on someone to kill.",
@@ -14,12 +15,12 @@ ROLE_TEXT = {
 }
 
 
-def intro_embed(lobby: Lobby) -> discord.Embed:
+def intro_card(lobby: Lobby) -> dict:
     players = ", ".join(lobby.mention(user_id) for user_id in lobby.players)
-    return discord.Embed(
-        title="Mafia",
-        description=f"{players}\n\n{mafia_count(len(lobby.players))} mafia are among you. "
-                    "Press **My role**; only you will see the answer.")
+    return card(
+        "lobby", "🎭 Mafia",
+        f"👥 {players}\n\n🔪 {mafia_count(len(lobby.players))} mafia are among you.\n"
+        "👇 Press **My role**; only you will see the answer.")
 
 
 def role_text(lobby: Lobby, user_id: int) -> str:
@@ -27,7 +28,8 @@ def role_text(lobby: Lobby, user_id: int) -> str:
     player = game.players.get(user_id)
     if player is None:
         return "You're not playing in this game."
-    text = f"You are **{player.role.value.title()}**. {ROLE_TEXT[player.role]}"
+    text = (f"{ROLE_EMOJI[player.role]} You are **{player.role.value.title()}**. "
+            f"{ROLE_TEXT[player.role]}")
     if not player.alive:
         everyone = "\n".join(
             f"{lobby.mention(p.id)}: {p.role.value}" + ("" if p.alive else " (dead)")
@@ -46,11 +48,18 @@ class RoleView(SafeView):
         self.bot = bot
         self.lobby = lobby
 
-    @discord.ui.button(label="My role", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="My role", emoji="🎭",
+                       style=discord.ButtonStyle.primary)
     async def my_role(self, interaction: discord.Interaction,
                       button: discord.ui.Button) -> None:
-        if self.bot.lobbies.is_current(self.lobby):
-            text = role_text(self.lobby, interaction.user.id)
-        else:
-            text = "This game is over."
-        await interaction.response.send_message(text, ephemeral=True)
+        if not self.bot.lobbies.is_current(self.lobby):
+            await interaction.response.send_message("This game is over.", ephemeral=True)
+            return
+        text = role_text(self.lobby, interaction.user.id)
+        player = self.lobby.game.players.get(interaction.user.id)
+        if player is None:
+            await interaction.response.send_message(text, ephemeral=True)
+            return
+        role = player.role
+        await interaction.response.send_message(
+            **card(role.value, f"{ROLE_EMOJI[role]} Your role", text), ephemeral=True)

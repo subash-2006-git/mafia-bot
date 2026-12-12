@@ -67,7 +67,7 @@ async def test_stats(bot):
     interaction = await run(bot, "stats")
     bot.repo.stats.assert_awaited_once_with(1, 100)
     assert "3 (75%)" in embed(interaction).description
-    assert embed(interaction).title == "Stats for me\\_here"
+    assert embed(interaction).title == "📊 Stats for me\\_here"
 
     bot.repo.stats.return_value = PlayerStats()
     assert "No finished games" in embed(await run(bot, "stats")).description
@@ -75,7 +75,7 @@ async def test_stats(bot):
 
 async def test_leaderboard(bot):
     bot.repo.leaderboard.return_value = [LeaderboardEntry(5, 2, 4)]
-    assert "1. <@5>: 2 wins in 4 games (50%)" in embed(await run(bot, "leaderboard")).description
+    assert "🥇 <@5>: 2 wins in 4 games (50%)" in embed(await run(bot, "leaderboard")).description
 
 
 @pytest.mark.parametrize("name", ["stats", "leaderboard"])

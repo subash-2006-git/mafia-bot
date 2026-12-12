@@ -8,6 +8,7 @@ from bot.engine import MAX_PLAYERS, MIN_PLAYERS
 from bot.services.game_runner import SetupError, start_game, start_rounds
 from bot.services.lobby import Lobby, LobbyError
 from bot.views.common import SafeView
+from bot.views.theme import card, embed
 
 log = logging.getLogger(__name__)
 
@@ -16,19 +17,29 @@ LOBBY_TIMEOUT = 15 * 60  # seconds without a button press
 
 def player_list(lobby: Lobby) -> str:
     return "\n".join(
-        f"{number}. {lobby.mention(user_id)}" + (" (host)" if user_id == lobby.host_id else "")
+        f"{number}. {lobby.mention(user_id)}" + (" 👑" if user_id == lobby.host_id else "")
         for number, user_id in enumerate(lobby.players, 1))
 
 
+LOBBY_TITLE = "🎭 Mafia lobby"
+
+
+def lobby_footer(lobby: Lobby) -> str:
+    return f"👥 {len(lobby.players)}/{MAX_PLAYERS} players, {MIN_PLAYERS} needed to start"
+
+
 def lobby_embed(lobby: Lobby) -> discord.Embed:
-    embed = discord.Embed(title="Mafia lobby", description=player_list(lobby))
-    embed.set_footer(text=f"{len(lobby.players)}/{MAX_PLAYERS} players, "
-                          f"{MIN_PLAYERS} needed to start")
-    return embed
+    return embed("lobby", LOBBY_TITLE, player_list(lobby)).set_footer(text=lobby_footer(lobby))
+
+
+def lobby_card(lobby: Lobby) -> dict:
+    message = card("lobby", LOBBY_TITLE, player_list(lobby))
+    message["embed"].set_footer(text=lobby_footer(lobby))
+    return message
 
 
 def closed_embed(reason: str) -> discord.Embed:
-    return discord.Embed(title="Mafia lobby closed", description=reason)
+    return discord.Embed(title="🚪 Mafia lobby closed", description=reason)
 
 
 async def close_message(lobby: Lobby, reason: str) -> None:
@@ -38,7 +49,7 @@ async def close_message(lobby: Lobby, reason: str) -> None:
     if lobby.message is None:
         return
     try:
-        await lobby.message.edit(embed=closed_embed(reason), view=None)
+        await lobby.message.edit(embed=closed_embed(reason), attachments=[], view=None)
     except discord.HTTPException as error:
         log.warning("Could not update a lobby message: %s", error)
 
@@ -56,7 +67,7 @@ class LobbyView(SafeView):
         await interaction.response.send_message("This lobby is closed.", ephemeral=True)
         return False
 
-    @discord.ui.button(label="Join", style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Join", emoji="✅", style=discord.ButtonStyle.success)
     async def join(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         try:
             self.lobby.join(interaction.user.id)
@@ -65,7 +76,7 @@ class LobbyView(SafeView):
             return
         await interaction.response.edit_message(embed=lobby_embed(self.lobby))
 
-    @discord.ui.button(label="Leave", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Leave", emoji="🚪", style=discord.ButtonStyle.secondary)
     async def leave(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         try:
             self.lobby.leave(interaction.user.id)
@@ -76,11 +87,11 @@ class LobbyView(SafeView):
             self.bot.lobbies.remove(self.lobby)
             self.stop()
             await interaction.response.edit_message(
-                embed=closed_embed("Everyone left."), view=None)
+                embed=closed_embed("Everyone left."), attachments=[], view=None)
             return
         await interaction.response.edit_message(embed=lobby_embed(self.lobby))
 
-    @discord.ui.button(label="Start", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Start", emoji="▶️", style=discord.ButtonStyle.primary)
     async def start(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         try:
             self.lobby.begin(interaction.user.id)
@@ -96,11 +107,11 @@ class LobbyView(SafeView):
             return
         self.stop()
         start_rounds(self.bot, self.lobby)
-        embed = discord.Embed(
-            title="The game has started",
+        started = discord.Embed(
+            title="🎬 The game has started",
             description=f"{player_list(self.lobby)}\n\n"
-                        f"Play in {self.lobby.channels.channel.mention}.")
-        await interaction.edit_original_response(embed=embed, view=None)
+                        f"👉 Play in {self.lobby.channels.channel.mention}.")
+        await interaction.edit_original_response(embed=started, attachments=[], view=None)
 
     async def on_timeout(self) -> None:
         if self.bot.lobbies.is_current(self.lobby) and not self.lobby.started:

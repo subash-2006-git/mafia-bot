@@ -14,7 +14,8 @@ from bot.services.fake_players import (fake_actions, fake_nomination, fake_secon
                                        fake_votes)
 from bot.views.day import DayView, VoteView, safe_name, vote_status
 from bot.views.night import NightView
-from bot.views.role import RoleView, intro_embed
+from bot.views.role import RoleView, intro_card
+from bot.views.theme import ROLE_EMOJI, card
 
 log = logging.getLogger(__name__)
 
@@ -73,7 +74,7 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
             lobby.guild_id, lobby.channels.channel.id, lobby.host_id,
             {p.id: p.role for p in lobby.game.players.values()})
     if bot.lobbies.is_current(lobby):
-        await lobby.channels.channel.send(embed=intro_embed(lobby), view=RoleView(bot, lobby))
+        await lobby.channels.channel.send(**intro_card(lobby), view=RoleView(bot, lobby))
     if not bot.lobbies.is_current(lobby):
         await teardown(bot, lobby)
         return False
@@ -111,18 +112,19 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
     if game.round == 1:
         team = ", ".join(lobby.mention(p.id) for p in game.living(Role.MAFIA))
         await channels.mafia_thread.send(f"You are the Mafia: {team}. Get to know each other.")
-        await channels.channel.send(
-            f"**Night 1.** Everyone sleeps while the Mafia meet. "
-            f"Morning comes <t:{int(time.time()) + FIRST_NIGHT_SECONDS}:R>.")
+        await channels.channel.send(**card(
+            "night", "🌙 Night 1",
+            f"😴 Everyone sleeps while the Mafia meet.\n"
+            f"⏳ Morning comes {_deadline(FIRST_NIGHT_SECONDS)}."))
         await asyncio.sleep(FIRST_NIGHT_SECONDS)
     else:
         lobby.night_done = asyncio.Event()
         fake_actions(lobby)
         view = NightView(bot, lobby)
-        ends = int(time.time()) + lobby.settings.night_seconds
-        message = await channels.channel.send(
-            f"**Night {game.round}.** Everyone press **Night action**. "
-            f"Morning comes <t:{ends}:R>.", view=view)
+        message = await channels.channel.send(**card(
+            "night", f"🌙 Night {game.round}",
+            f"🤫 Everyone press **Night action**.\n"
+            f"⏳ Morning comes {_deadline(lobby.settings.night_seconds)}."), view=view)
         try:
             await asyncio.wait_for(lobby.night_done.wait(), lobby.settings.night_seconds)
         except TimeoutError:
@@ -136,15 +138,16 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
     else:
         living = {p.id for p in game.living()}
         await set_speakers(channels, lobby.members, chat=living, thread=living)
-    await channels.channel.send(morning_text(lobby, result))
+    await channels.channel.send(**morning_card(lobby, result))
     return result
 
 
-def morning_text(lobby: Lobby, result: NightResult) -> str:
+def morning_card(lobby: Lobby, result: NightResult) -> dict:
     if result.killed is None:
-        return "**Morning.** Nobody died."
-    return (f"**Morning.** {lobby.mention(result.killed)} was killed."
-            + revealed_role(lobby, result.killed))
+        return card("morning_safe", "🌅 Morning", "✨ Nobody died.")
+    return card("morning_death", "🩸 Morning",
+                f"💀 {lobby.mention(result.killed)} was killed."
+                + revealed_role(lobby, result.killed))
 
 
 async def _wait(event: asyncio.Event, seconds: int) -> None:
@@ -164,25 +167,27 @@ async def play_day(bot, lobby: Lobby) -> None:
     seconds = lobby.settings.discussion_seconds
     lobby.day_done = asyncio.Event()
     view = DayView(bot, lobby)
-    message = await channel.send(
-        f"**Day {game.round}.** Discuss, then **Nominate** and **Second**. "
-        f"Up to two seconded players go to a vote. Discussion ends {_deadline(seconds)}.",
-        view=view)
+    message = await channel.send(**card(
+        "day", f"☀️ Day {game.round}",
+        f"💬 Discuss, then **Nominate** and **Second**.\n"
+        f"⚖️ Up to two seconded players go to a vote.\n"
+        f"⏳ Discussion ends {_deadline(seconds)}."), view=view)
     nominee = fake_nomination(lobby)
     if nominee is not None:
         state = ("nominated and seconded." if fake_second(lobby, nominee)
                  else "nominated. It needs a second.")
-        await channel.send(f"{lobby.mention(nominee)} was {state}")
+        await channel.send(**card("day", "👉 Nomination", f"{lobby.mention(nominee)} was {state}"))
     await _wait(lobby.day_done, seconds)
     view.stop()
     await message.edit(view=None)
 
     if not game.start_vote():
-        await channel.send("Nobody was nominated and seconded. Night falls.")
+        await channel.send(**card("night", "🤷 No vote",
+                                  "Nobody was nominated and seconded. Night falls."))
         return
     result = await hold_vote(bot, lobby)
     if result.revote:
-        await channel.send("No majority. One more vote.")
+        await channel.send(**card("vote", "🔁 Revote", "No majority. One more vote."))
         await hold_vote(bot, lobby)
 
 
@@ -190,12 +195,13 @@ async def hold_vote(bot, lobby: Lobby) -> VoteResult:
     game, channel = lobby.game, lobby.channels.channel
     seconds = lobby.settings.vote_seconds
     nominees = " or ".join(lobby.mention(n) for n in game.nominees)
-    header = (f"**Vote:** eliminate {nominees}? More than half of the votes cast "
-              f"is needed. Voting ends {_deadline(seconds)}.")
+    header = (f"Eliminate {nominees}?\n📊 More than half of the votes cast is needed.\n"
+              f"⏳ Voting ends {_deadline(seconds)}.")
     lobby.vote_done = asyncio.Event()
     fake_votes(lobby)
     view = VoteView(bot, lobby, header)
-    message = await channel.send(f"{header}\n{vote_status(lobby)}", view=view)
+    message = await channel.send(
+        **card("vote", "⚖️ Vote", f"{header}\n{vote_status(lobby)}"), view=view)
     await _wait(lobby.vote_done, seconds)
     view.stop()
     await message.edit(view=None)
@@ -205,15 +211,18 @@ async def hold_vote(bot, lobby: Lobby) -> VoteResult:
     lines = [f"{lobby.mention(voter)} → "
              + ("skip" if choice is None else safe_name(lobby, choice))
              for voter, choice in ballots.items()]
-    await channel.send("**Votes**\n" + ("\n".join(lines) or "Nobody voted."))
+    await channel.send(**card("vote", "🗳️ Votes", "\n".join(lines) or "Nobody voted."))
     if result.revote:
         return result
     if result.eliminated is None:
-        await channel.send("No majority. Nobody is eliminated.")
+        await channel.send(**card("morning_safe", "🕊️ Spared",
+                                  "No majority. Nobody is eliminated."))
         return result
     await bury(lobby, result.eliminated)
-    await channel.send(f"{lobby.mention(result.eliminated)} was eliminated."
-                       + revealed_role(lobby, result.eliminated))
+    await channel.send(**card(
+        "eliminated", "⚰️ Eliminated",
+        f"{lobby.mention(result.eliminated)} was eliminated."
+        + revealed_role(lobby, result.eliminated)))
     return result
 
 
@@ -229,15 +238,18 @@ async def bury(lobby: Lobby, user_id: int) -> None:
 def revealed_role(lobby: Lobby, user_id: int) -> str:
     if not lobby.settings.reveal_roles:
         return ""
-    return f" They were **{lobby.game.players[user_id].role.value}**."
+    role = lobby.game.players[user_id].role
+    return f" They were {ROLE_EMOJI[role]} **{role.value}**."
 
 
 async def finish_game(bot, lobby: Lobby) -> None:
     """Announce the winner, save the result and free the server for a new game."""
     game, channels = lobby.game, lobby.channels
-    winner = "The town" if game.winner is Team.TOWN else "The Mafia"
+    moment, title = (("town_wins", "🎉 The town wins!") if game.winner is Team.TOWN
+                     else ("mafia_wins", "🕴️ The Mafia wins!"))
     roles = "\n".join(
-        f"{lobby.mention(p.id)}: {p.role.value}" + ("" if p.alive else " (dead)")
+        f"{ROLE_EMOJI[p.role]} {lobby.mention(p.id)}: {p.role.value}"
+        + ("" if p.alive else " 💀")
         for p in game.players.values())
     game_id, lobby.game_id = lobby.game_id, None  # so teardown can't cancel it
     await bot.repo.finish_game(game_id, game.winner, [p.id for p in game.living()])
@@ -245,10 +257,9 @@ async def finish_game(bot, lobby: Lobby) -> None:
     bot.schedule_archive(channels.channel, HIDE_AFTER_SECONDS)
     everyone = set(lobby.members)
     await set_speakers(channels, lobby.members, chat=everyone, thread=everyone)
-    await channels.channel.send(embed=discord.Embed(
-        title=f"{winner} wins!",
-        description=f"{roles}\n\nThis channel becomes admin-only "
-                    f"{_deadline(HIDE_AFTER_SECONDS)}."))
+    await channels.channel.send(**card(
+        moment, title, f"{roles}\n\n🔒 This channel becomes admin-only "
+                       f"{_deadline(HIDE_AFTER_SECONDS)}."))
 
 
 async def teardown(bot, lobby: Lobby) -> None:

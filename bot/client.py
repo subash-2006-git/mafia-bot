@@ -12,6 +12,7 @@ from bot.db.pool import create_pool
 from bot.db.repo import Repository
 from bot.services.channels import archive_channel
 from bot.services.errors import tell_user
+from bot.services.health import start_health_server
 from bot.services.lobby import LobbyManager
 
 log = logging.getLogger(__name__)
@@ -39,6 +40,7 @@ class MafiaBot(commands.Bot):
         self.sync_global = sync_global
         self.repo = Repository(None)
         self.lobbies = LobbyManager()
+        self.health = None
         self.pending_archives: dict = {}  # finished game channels -> task
         # Extensions add their subcommands to this group.
         self.mafia = app_commands.Group(name="mafia", description="Play Mafia", guild_only=True)
@@ -46,6 +48,9 @@ class MafiaBot(commands.Bot):
         self.tree.error(self.on_command_error_reply)
 
     async def setup_hook(self) -> None:
+        if self.config.port is not None:
+            # First, so the host sees an open port while the database wakes up.
+            self.health = await start_health_server(self.config.port)
         await self.connect_database()
         await self.clean_up_unfinished()
         for extension in EXTENSIONS:
@@ -79,6 +84,9 @@ class MafiaBot(commands.Bot):
             task.cancel()
             await self.archive(channel)
         self.pending_archives.clear()
+        if self.health is not None:
+            await self.health.cleanup()
+            self.health = None
         for lobby in self.lobbies.all():
             if lobby.task is not None:
                 lobby.task.cancel()

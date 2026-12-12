@@ -2,7 +2,7 @@ import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
-from fakes import make_lobby_channel
+from fakes import make_lobby_channel, text_of
 
 from bot.client import MafiaBot
 from bot.config import Config
@@ -127,7 +127,7 @@ async def test_night_locks_chat_then_kills(bot):
     assert result.killed == victim
     assert speakers(lobby) == set(PEOPLE) - {victim}
     assert speakers(lobby, "send_messages_in_threads") == set(PEOPLE) - {victim}
-    text = lobby.channels.channel.send.await_args.args[0]
+    text = text_of(lobby.channels.channel.send.await_args)
     assert f"<@{victim}>" in text and "civilian" in text
 
 
