@@ -1,6 +1,7 @@
 """The local dashboard, with a pretend database and Discord."""
 
 import asyncio
+import io
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
@@ -13,7 +14,7 @@ from bot.db.repo import (DatabaseUnavailable, GameRecord, LeaderboardEntry, Sett
 from bot.engine import TieRule
 from bot.services.layout import LayoutIds
 from dashboard import channels
-from dashboard.app import TOKEN, create_app
+from dashboard.app import MAX_UPLOAD, TOKEN, create_app
 from dashboard.channels import ChannelManager
 from dashboard.forms import parse
 
@@ -181,4 +182,37 @@ async def test_delete_asks_first(site):
     assert "Deleted 1" in done and "1 could not" in done
     old.delete.assert_awaited_once()
     lobby.delete.assert_not_awaited()
+
+
+async def test_artwork_upload(site, artwork):
+    client, repo, token = site
+    repo.art_moments.return_value = set()
+    repo.load_art.return_value = {}
+    (artwork / "night.gif").write_bytes(b"GIF89a-default")
+    url = "/g/5/artwork"
+
+    assert "Night" in await (await client.get(url, headers=HOST)).text()
+    shown = await client.get("/g/5/art/night", headers=HOST)
+    assert shown.content_type == "image/gif" and await shown.read() == b"GIF89a-default"
+    assert (await client.get("/g/5/art/nothing", headers=HOST)).status == 404
+
+    async def upload(contents, **extra):
+        data = {"token": token, "moment": "night", "action": "upload"} | extra
+        data["file"] = io.BytesIO(contents)
+        return await client.post(url, headers=HOST, data=data)
+
+    png = b"\x89PNG\r\n\x1a\nrest"
+    assert "Saved" in await (await upload(png)).text()
+    repo.save_art.assert_awaited_once_with(5, "night", "night.png", png)
+
+    repo.save_art.reset_mock()
+    assert "Not saved" in await (await upload(b"<script>")).text()
+    assert "over 4 MB" in await (await upload(png + b"0" * MAX_UPLOAD)).text()
+    assert (await upload(png, moment="../x")).status == 400
+    assert (await upload(png, token="no")).status == 403
+    repo.save_art.assert_not_awaited()
+
+    await client.post(url, headers=HOST,
+                      data={"token": token, "moment": "night", "action": "reset"})
+    repo.delete_art.assert_awaited_once_with(5, "night")
 

@@ -5,6 +5,7 @@ from html import escape
 from bot.db.repo import GameRecord, LeaderboardEntry, Settings
 from bot.engine import BANDS, DEFAULT_ROLE_BANDS, MafiaRule, TieRule
 from bot.services.layout import KINDS, Layout
+from bot.views.theme import MOMENTS
 from dashboard.forms import NUMBERS
 
 TIE_TEXT = {TieRule.NO_ELIMINATION: "Nobody is eliminated", TieRule.REVOTE: "One more vote"}
@@ -37,6 +38,9 @@ button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:11px 22p
   background:var(--accent);color:#fff}
 button.danger{background:var(--red)}input[type=text]{width:100%;margin-top:6px;padding:8px 10px;
   background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit}
+figure{margin:0}figure img{width:100%;border-radius:10px;display:block;margin:8px 0}
+figure input[type=file]{width:100%;color:var(--dim);margin-bottom:8px}
+figure button{padding:7px 14px}
 button.plain{background:transparent;border:1px solid var(--line);color:var(--dim)}
 .actions{display:flex;gap:12px;margin-bottom:40px}
 .note{padding:12px 16px;border-radius:10px;border:1px solid var(--line);margin-bottom:16px}
@@ -51,7 +55,7 @@ def layout(guilds: dict[int, str], guild_id: int | None, tab: str, body: str) ->
     tabs = "" if guild_id is None else "".join(
         f'<a class="{"on" if key == tab else ""}" href="/g/{guild_id}/{key}">{label}</a>'
         for key, label in (("settings", "⚙️ Settings"), ("channels", "📺 Channels"),
-                           ("stats", "📊 Stats")))
+                           ("artwork", "🖼️ Artwork"), ("stats", "📊 Stats")))
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f"<title>Mafia Dashboard</title><style>{STYLE}</style></head><body>"
@@ -182,4 +186,31 @@ def confirm_delete(guild_id: int, chosen: list, token: str) -> str:
             + _form(token, hidden + _button("delete_confirmed", "Delete permanently", "danger"))
             + f'<p><a style="color:var(--dim)" href="/g/{guild_id}/channels">Cancel</a></p>'
             "</section>")
+
+
+ART_LABELS = {
+    "lobby": "Lobby", "night": "Night", "day": "Day", "vote": "Voting",
+    "morning_death": "Morning: a death", "morning_safe": "Morning: all safe",
+    "eliminated": "Eliminated", "town_wins": "Town wins", "mafia_wins": "Mafia wins",
+    "mafia": "Mafia role card", "doctor": "Doctor role card",
+    "detective": "Detective role card", "civilian": "Civilian role card",
+}
+
+
+def artwork(guild_id: int, own: set[str], token: str) -> str:
+    cards = "".join(
+        f'<figure><form method="post" enctype="multipart/form-data">'
+        f'<input type="hidden" name="token" value="{token}">'
+        f'<input type="hidden" name="moment" value="{moment}">'
+        f"<label>{ART_LABELS[moment]}<small>{'Your picture' if moment in own else 'Default'}"
+        f'</small></label><img src="/g/{guild_id}/art/{moment}" alt="{ART_LABELS[moment]}">'
+        f'<input type="file" name="file" accept=".gif,.png,.jpg,.jpeg,.webp">'
+        '<button name="action" value="upload">Upload</button> '
+        + ('<button class="plain" name="action" value="reset">Use default</button>'
+           if moment in own else "")
+        + "</form></figure>"
+        for moment in MOMENTS)
+    return ("<section><h2>🖼️ Artwork</h2><small>GIF, PNG, JPG or WEBP up to 4 MB; wide "
+            "pictures look best. Only upload what you're allowed to use.</small><br>"
+            f'<div class="grid">{cards}</div></section>')
 

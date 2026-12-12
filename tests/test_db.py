@@ -34,7 +34,8 @@ async def repo():
             # Never write outside the throwaway schema.
             assert await pool.fetchval("SELECT current_schema()") == schema
             assert await migrate(pool) == ["001_init.sql", "002_voice.sql", "003_turn_time.sql",
-                                           "004_dashboard.sql", "005_layout.sql"]
+                                           "004_dashboard.sql", "005_layout.sql",
+                                           "006_artwork.sql"]
             assert await migrate(pool) == []
             yield Repository(pool)
         finally:
@@ -71,6 +72,16 @@ async def test_layout(repo):
     await repo.save_layout(20, LayoutIds(1, 2, None, 4))
     await repo.save_layout(20, LayoutIds(1, 2, 3, 4))
     assert await repo.get_layout(20) == LayoutIds(1, 2, 3, 4)
+
+
+async def test_artwork(repo):
+    assert await repo.get_art(30) == {}
+    await repo.save_art(30, "night", "night.png", b"one")
+    await repo.save_art(30, "night", "night.gif", b"two")
+    assert await repo.get_art(30) == {"night": ("night.gif", b"two")}
+    assert await repo.art_moments(30) == {"night"}
+    await repo.delete_art(30, "night")
+    assert await repo.get_art(30) == {}
 
 
 async def test_finished_games_count(repo):

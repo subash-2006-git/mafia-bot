@@ -22,10 +22,15 @@ ROLE_TEXT = {
 
 def intro_card(lobby: Lobby) -> dict:
     players = ", ".join(lobby.mention(user_id) for user_id in lobby.players)
-    return card(
+    message = card(
         "lobby", "🎭 Mafia",
         f"👥 {players}\n\n🔪 {len(lobby.game.living(Role.MAFIA))} mafia are among you.\n"
-        "👇 Press **My role**; only you will see the answer.")
+        "👇 Press **My role**; only you will see the answer.", lobby.art)
+    for role in (Role.MAFIA, Role.DOCTOR, Role.DETECTIVE, Role.CIVILIAN):
+        message["embed"].add_field(
+            name=f"{ROLE_EMOJI[role]} {role.value.title()}",
+            value=str(len(lobby.game.living(role))))
+    return message
 
 
 def _name(lobby: Lobby, user_id: int) -> str:
@@ -75,4 +80,5 @@ class RoleView(SafeView):
             return
         role = player.role
         await interaction.response.send_message(
-            **card(role.value, f"{ROLE_EMOJI[role]} Your role", text), ephemeral=True)
+            **card(role.value, f"{ROLE_EMOJI[role]} Your role", text, self.lobby.art),
+            ephemeral=True)

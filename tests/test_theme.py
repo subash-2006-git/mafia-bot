@@ -28,3 +28,22 @@ def test_oversized_art_is_ignored(artwork, monkeypatch):
 def test_every_moment_is_documented():
     guide = (Path(__file__).parent.parent / "assets" / "README.md").read_text(encoding="utf-8")
     assert all(f"`{moment}`" in guide for moment in theme.COLOURS if moment != "info")
+
+
+def test_a_servers_own_picture_replaces_the_default(artwork):
+    (artwork / "night.gif").write_bytes(b"GIF89a")
+    message = theme.card("night", "Night", art={"night": ("night.png", b"\x89PNG")})
+    assert message["file"].filename == "night.png"
+    assert message["embed"].image.url == "attachment://night.png"
+    message["file"].close()
+
+
+def test_default_artwork_is_complete():
+    assets = Path(__file__).parent.parent / "assets"
+    assert all((assets / f"{moment}.gif").stat().st_size < theme.MAX_BYTES
+               for moment in theme.MOMENTS)
+
+
+def test_progress_bar():
+    assert theme.bar(0, 4, 4) == "▱▱▱▱" and theme.bar(2, 4, 4) == "▰▰▱▱"
+

@@ -7,6 +7,8 @@ from aiohttp import web
 
 from bot.db.repo import DatabaseUnavailable, Repository, Settings
 from bot.services.layout import LayoutIds
+from bot.views import theme
+from bot.views.theme import MOMENTS
 from dashboard import forms, pages
 from dashboard.channels import ChannelError
 
@@ -15,10 +17,11 @@ DIRECTORY = web.AppKey("directory", object)
 TOKEN = web.AppKey("token", str)
 HOSTS = web.AppKey("hosts", set)
 CHANNELS = web.AppKey("channels", object)
+MAX_UPLOAD = 4 * 1024 * 1024  # the database's limit too
 
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
-                               "form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+                               "img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-store",
 }
@@ -179,8 +182,79 @@ async def change_channels(request: web.Request) -> web.Response:
     return await _channels_page(request, message + ".", "good")
 
 
+def _picture_type(data: bytes) -> str | None:
+    """The file type by its contents, never by the name the browser gave it."""
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "gif"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+async def _artwork_page(request: web.Request, message: str = "", kind: str = "") -> web.Response:
+    guilds, guild_id = await _guild(request)
+    repo = request.app[REPO]
+    if await repo.needs_migration():
+        return _page(guilds, guild_id, "artwork", pages.note(
+            "The database needs an update first: run  python -m bot.db.migrate", "bad"))
+    body = (pages.note(message, kind) if message else "") + pages.artwork(
+        guild_id, await repo.art_moments(guild_id), request.app[TOKEN])
+    return _page(guilds, guild_id, "artwork", body)
+
+
+async def show_artwork(request: web.Request) -> web.Response:
+    return await _artwork_page(request)
+
+
+async def change_artwork(request: web.Request) -> web.Response:
+    data = await _form(request)
+    _, guild_id = await _guild(request)
+    repo = request.app[REPO]
+    moment = data.get("moment")
+    if moment not in MOMENTS:
+        raise web.HTTPBadRequest(text="Unknown picture.")
+    if await repo.needs_migration():
+        return await _artwork_page(request)
+    if data.get("action") == "reset":
+        await repo.delete_art(guild_id, moment)
+        return await _artwork_page(request, "Back to the default picture.", "good")
+    upload = data.get("file")
+    if not isinstance(upload, web.FileField):
+        return await _artwork_page(request, "Choose a file first.", "bad")
+    contents = upload.file.read(MAX_UPLOAD + 1)
+    extension = _picture_type(contents)
+    if len(contents) > MAX_UPLOAD:
+        return await _artwork_page(request, "Not saved. The file is over 4 MB.", "bad")
+    if extension is None:
+        return await _artwork_page(
+            request, "Not saved. Use a GIF, PNG, JPG or WEBP picture.", "bad")
+    await repo.save_art(guild_id, moment, f"{moment}.{extension}", contents)
+    return await _artwork_page(request, "Saved. It applies from the next game.", "good")
+
+
+async def picture(request: web.Request) -> web.Response:
+    """The picture in use, for the previews."""
+    _, guild_id = await _guild(request)
+    moment = request.match_info["moment"]
+    if moment not in MOMENTS:
+        raise web.HTTPNotFound()
+    own = (await request.app[REPO].load_art(guild_id)).get(moment)
+    if own is None:
+        path = theme.art_path(moment)
+        if path is None:
+            raise web.HTTPNotFound()
+        own = path.name, path.read_bytes()
+    name, contents = own
+    kind = name.rpartition(".")[2].replace("jpg", "jpeg")
+    return web.Response(body=contents, content_type=f"image/{kind}")
+
+
 def create_app(repo: Repository, directory, channels, port: int) -> web.Application:
-    app = web.Application(middlewares=[guard], client_max_size=64 * 1024)
+    app = web.Application(middlewares=[guard], client_max_size=MAX_UPLOAD + 64 * 1024)
     app[REPO], app[DIRECTORY], app[CHANNELS] = repo, directory, channels
     app[TOKEN] = secrets.token_urlsafe(32)
     app[HOSTS] = {f"127.0.0.1:{port}", f"localhost:{port}"}
@@ -188,6 +262,9 @@ def create_app(repo: Repository, directory, channels, port: int) -> web.Applicat
     app.router.add_get(r"/g/{guild:\d{1,20}}/settings", show_settings)
     app.router.add_post(r"/g/{guild:\d{1,20}}/settings", save_settings)
     app.router.add_get(r"/g/{guild:\d{1,20}}/stats", show_stats)
+    app.router.add_get(r"/g/{guild:\d{1,20}}/artwork", show_artwork)
+    app.router.add_post(r"/g/{guild:\d{1,20}}/artwork", change_artwork)
+    app.router.add_get(r"/g/{guild:\d{1,20}}/art/{moment:[a-z_]+}", picture)
     app.router.add_get(r"/g/{guild:\d{1,20}}/channels", show_channels)
     app.router.add_post(r"/g/{guild:\d{1,20}}/channels", change_channels)
     return app

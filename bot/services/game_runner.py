@@ -16,7 +16,7 @@ from bot.services import layout, ping_role
 from bot.views.night import TURNS, WAITING, NightTurn
 from bot.views.picker import ActionView
 from bot.views.role import RoleView, intro_card
-from bot.views.theme import ROLE_EMOJI, card, embed
+from bot.views.theme import ROLE_EMOJI, bar, card, embed
 
 log = logging.getLogger(__name__)
 
@@ -66,6 +66,7 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
         return False
 
     lobby.settings, lobby.members = settings, members
+    lobby.art = await bot.repo.get_art(lobby.guild_id)
     lobby.voice_channel_id, voice_note = choose_voice(lobby, lobby_channel.guild)
     lobby.game = Game(lobby.players, settings.rules())
     mafia = [members[p.id] for p in lobby.game.living(Role.MAFIA) if p.id in members]
@@ -82,7 +83,7 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
         await lobby.channels.channel.send(
             **ping_players(lobby), **intro_card(lobby), view=RoleView(bot, lobby))
         if voice_note:
-            await lobby.channels.channel.send(voice_note)
+            await lobby.channels.channel.send(embed=embed("info", "🎙️ Voice", voice_note))
     if not bot.lobbies.is_current(lobby):
         await teardown(bot, lobby)
         return False
@@ -147,13 +148,30 @@ async def _run_rounds(bot, lobby: Lobby) -> None:
                 pass
 
 
+def decorate(lobby: Lobby, message: discord.Embed) -> discord.Embed:
+    """Who is still in, who is out, and which round it is."""
+    players = lobby.game.players.values()
+    for label, alive in (("❤️ Alive", True), ("💀 Out", False)):
+        names = [lobby.mention(p.id) for p in players if p.alive is alive]
+        if names:
+            message.add_field(name=f"{label} ({len(names)})", value=" ".join(names), inline=False)
+    return message.set_footer(text=f"Round {lobby.game.round}")
+
+
+def scene(lobby: Lobby, moment: str, title: str, text: str) -> dict:
+    """A new game card with this server's picture and the player lists."""
+    message = card(moment, title, text, lobby.art)
+    decorate(lobby, message["embed"])
+    return message
+
+
 async def before_first_night(bot, lobby: Lobby) -> None:
     """Everyone is silent, in chat and voice, while they read their roles."""
     await set_speakers(lobby.channels, lobby.members, chat=(), thread=())
     await mute(bot, lobby, set(lobby.members))
     seconds = lobby.settings.first_night_seconds
-    await lobby.channels.channel.send(**card(
-        "night", "🌆 Get ready",
+    await lobby.channels.channel.send(**scene(
+        lobby, "night", "🌆 Get ready",
         f"👇 Check your role with **My role**.\n⏳ Night falls {_deadline(seconds)}."))
     await asyncio.sleep(seconds)
 
@@ -180,9 +198,10 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
                 f"⏳ This turn ends {deadline}.")
         turn = lobby.turn = NightTurn(bot, lobby, role, deadline)
         if status is None:
-            status = await channels.channel.send(**card("night", title, text), view=button)
+            status = await channels.channel.send(
+                **scene(lobby, "night", title, text), view=button)
         else:
-            await status.edit(embed=embed("night", title, text))
+            await status.edit(embed=decorate(lobby, embed("night", title, text, lobby.art)))
         fake_actions(lobby, role)
         turn.check()
         await _wait(turn.done, seconds)
@@ -218,11 +237,11 @@ async def tell_mafia_role(lobby: Lobby, victim: int) -> None:
 def morning_card(lobby: Lobby, result: NightResult) -> dict:
     if result.saved is not None:
         saved = lobby.mention(result.saved)
-        return card("morning_safe", "🌅 Morning",
+        return scene(lobby, "morning_safe", "🌅 Morning",
                     f"🔪 The Mafia tried to kill {saved}, but 💉 the Doctor saved {saved}!")
     if result.killed is None:
-        return card("morning_safe", "🌅 Morning", "✨ Nobody died.")
-    return card("morning_death", "🩸 Morning",
+        return scene(lobby, "morning_safe", "🌅 Morning", "✨ Nobody died.")
+    return scene(lobby, "morning_death", "🩸 Morning",
                 f"🔪 The Mafia killed {lobby.mention(result.killed)}."
                 + revealed_role(lobby, result.killed))
 
@@ -267,8 +286,11 @@ async def hold_vote(bot, lobby: Lobby, moment: str, title: str, intro: str,
     header = f"{intro}\n⏳ Voting ends {deadline}."
     status = None
 
+    def progress() -> str:
+        return f"{vote_status(lobby)}\n{bar(len(game.ballots), len(game.living()))}"
+
     def counted() -> discord.Embed:
-        return embed(moment, title, f"{header}\n{vote_status(lobby)}")
+        return decorate(lobby, embed(moment, title, f"{header}\n{progress()}", lobby.art))
 
     async def show_count(_choice=None) -> None:
         # The last voter's update arrives after voting closes, when the numbers have moved on.
@@ -279,7 +301,7 @@ async def hold_vote(bot, lobby: Lobby, moment: str, title: str, intro: str,
     fake_votes(lobby)
     button = ActionView("Vote", "⚖️", lambda: lobby.vote)
     status = await channel.send(
-        **card(moment, title, f"{header}\n{vote_status(lobby)}"), view=button)
+        **scene(lobby, moment, title, f"{header}\n{progress()}"), view=button)
     if game.all_voted():
         vote.done.set()
     await _wait(vote.done, seconds)
@@ -293,15 +315,15 @@ async def hold_vote(bot, lobby: Lobby, moment: str, title: str, intro: str,
     lines = [f"{lobby.mention(voter)} → "
              + ("skip" if choice is None else safe_name(lobby, choice))
              for voter, choice in ballots.items()]
-    await channel.send(**card("vote", "🗳️ Votes", "\n".join(lines) or "Nobody voted."))
+    await channel.send(**card("vote", "🗳️ Votes", "\n".join(lines) or "Nobody voted.", lobby.art))
     if result.revote:
         return result
     if result.eliminated is None:
-        await channel.send(**card("morning_safe", "🕊️ Spared", "Nobody is eliminated."))
+        await channel.send(**scene(lobby, "morning_safe", "🕊️ Spared", "Nobody is eliminated."))
         return result
     await bury(bot, lobby, result.eliminated)
-    await channel.send(**card(
-        "eliminated", "⚰️ Eliminated",
+    await channel.send(**scene(
+        lobby, "eliminated", "⚰️ Eliminated",
         f"{lobby.mention(result.eliminated)} was eliminated."
         + revealed_role(lobby, result.eliminated)))
     return result
@@ -341,9 +363,12 @@ async def finish_game(bot, lobby: Lobby) -> None:
     bot.schedule_archive(channels.channel, HIDE_AFTER_SECONDS)
     everyone = set(lobby.members)
     await set_speakers(channels, lobby.members, chat=everyone, thread=everyone)
-    await channels.channel.send(**card(
-        moment, title, f"{roles}\n\n🔒 This channel becomes admin-only "
-                       f"{_deadline(HIDE_AFTER_SECONDS)}."))
+    ending = card(moment, title, f"{roles}\n\n🔒 This channel becomes admin-only "
+                                 f"{_deadline(HIDE_AFTER_SECONDS)}.", lobby.art)
+    winners = [lobby.mention(p.id) for p in game.players.values() if p.role.team is game.winner]
+    ending["embed"].add_field(name="🏆 Winners", value=" ".join(winners), inline=False)
+    ending["embed"].set_footer(text=f"Game over after {game.round} round(s)")
+    await channels.channel.send(**ending)
 
 
 async def teardown(bot, lobby: Lobby) -> None:

@@ -177,6 +177,37 @@ class Repository:
                 updated_at = now()
             """, guild_id, ids.play, ids.lobby, ids.voice, ids.archive))
 
+    # -- artwork -----------------------------------------------------------
+
+    async def get_art(self, guild_id: int) -> dict[str, tuple[str, bytes]]:
+        """For running a game: without the database, the default pictures are used."""
+        try:
+            return await self.load_art(guild_id)
+        except DatabaseUnavailable:
+            return {}
+
+    async def load_art(self, guild_id: int) -> dict[str, tuple[str, bytes]]:
+        rows = await self._run(lambda c: c.fetch(
+            "SELECT moment, filename, data FROM guild_art WHERE guild_id = $1", guild_id))
+        return {row["moment"]: (row["filename"], bytes(row["data"])) for row in rows}
+
+    async def art_moments(self, guild_id: int) -> set[str]:
+        rows = await self._run(lambda c: c.fetch(
+            "SELECT moment FROM guild_art WHERE guild_id = $1", guild_id))
+        return {row["moment"] for row in rows}
+
+    async def save_art(self, guild_id: int, moment: str, filename: str, data: bytes) -> None:
+        await self._run(lambda c: c.execute(
+            """
+            INSERT INTO guild_art (guild_id, moment, filename, data) VALUES ($1, $2, $3, $4)
+            ON CONFLICT (guild_id, moment) DO UPDATE SET
+                filename = EXCLUDED.filename, data = EXCLUDED.data, updated_at = now()
+            """, guild_id, moment, filename, data))
+
+    async def delete_art(self, guild_id: int, moment: str) -> None:
+        await self._run(lambda c: c.execute(
+            "DELETE FROM guild_art WHERE guild_id = $1 AND moment = $2", guild_id, moment))
+
     # -- games -------------------------------------------------------------
 
     async def record_start(self, guild_id: int, channel_id: int, host_id: int,
@@ -286,5 +317,6 @@ class Repository:
             "SELECT to_regclass('guild_settings') IS NOT NULL AND EXISTS ("
             "SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('guild_settings') "
             "AND attname = 'role_bands' AND NOT attisdropped) "
-            "AND to_regclass('guild_layout') IS NOT NULL"))
+            "AND to_regclass('guild_layout') IS NOT NULL "
+            "AND to_regclass('guild_art') IS NOT NULL"))
         return not found

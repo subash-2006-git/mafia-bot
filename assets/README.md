@@ -1,5 +1,8 @@
 # Artwork
 
+The `.gif` files here are the defaults, drawn by `tools/draw_art.py`. A server can use
+its own pictures from the dashboard's **Artwork** tab (up to 4 MB) without a redeploy.
+
 Put a file here with one of these names and the bot shows it. Use `.gif`, `.png`,
 `.jpg` or `.webp`, up to 8 MB. Anything missing is simply left out. No restart
 is needed. Only add files you are allowed to use.

@@ -51,4 +51,5 @@ def text_of(call) -> str:
     card = call.kwargs.get("embed")
     if card is not None:
         parts += [card.title or "", card.description or ""]
+        parts += [f"{field.name} {field.value}" for field in card.fields]
     return " ".join(parts)

@@ -83,6 +83,11 @@ python -m dashboard        # then open http://127.0.0.1:8080
 It uses the token and database in `.env`, so it edits the live bot's settings; changes
 apply from the next game. It has no sign-in, so it only listens on this computer.
 
+## Artwork
+
+Every card has its own animated picture. Swap any of them per server on the dashboard's
+**Artwork** tab.
+
 ## Channels
 
 `/mafia setup` (or the dashboard's **Channels** tab) creates a **🎭 Mafia** category with

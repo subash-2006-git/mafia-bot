@@ -9,7 +9,7 @@ from bot.services import ping_role
 from bot.services.game_runner import SetupError, start_game, start_rounds
 from bot.services.lobby import Lobby, LobbyError
 from bot.views.common import SafeView
-from bot.views.theme import card, embed
+from bot.views.theme import COLOURS, bar, card, embed
 
 log = logging.getLogger(__name__)
 
@@ -29,18 +29,26 @@ def lobby_footer(lobby: Lobby) -> str:
     return f"👥 {len(lobby.players)}/{MAX_PLAYERS} players, {MIN_PLAYERS} needed to start"
 
 
+def lobby_text(lobby: Lobby) -> str:
+    count = len(lobby.players)
+    return ("✅ **Join** to play. The host presses ▶️ **Start**.\n\n"
+            f"{player_list(lobby)}\n\n{bar(count, MAX_PLAYERS)} **{count}/{MAX_PLAYERS}**")
+
+
 def lobby_embed(lobby: Lobby) -> discord.Embed:
-    return embed("lobby", LOBBY_TITLE, player_list(lobby)).set_footer(text=lobby_footer(lobby))
+    return embed("lobby", LOBBY_TITLE, lobby_text(lobby), lobby.art).set_footer(
+        text=lobby_footer(lobby))
 
 
 def lobby_card(lobby: Lobby) -> dict:
-    message = card("lobby", LOBBY_TITLE, player_list(lobby))
+    message = card("lobby", LOBBY_TITLE, lobby_text(lobby), lobby.art)
     message["embed"].set_footer(text=lobby_footer(lobby))
     return message
 
 
 def closed_embed(reason: str) -> discord.Embed:
-    return discord.Embed(title="🚪 Mafia lobby closed", description=reason)
+    return discord.Embed(title="🚪 Mafia lobby closed", description=reason,
+                         colour=COLOURS["eliminated"])
 
 
 async def close_message(lobby: Lobby, reason: str) -> None:
@@ -111,7 +119,7 @@ class LobbyView(SafeView):
         self.stop()
         start_rounds(self.bot, self.lobby)
         started = discord.Embed(
-            title="🎬 The game has started",
+            title="🎬 The game has started", colour=COLOURS["town_wins"],
             description=f"{player_list(self.lobby)}\n\n"
                         f"👉 Play in {self.lobby.channels.channel.mention}.")
         await interaction.edit_original_response(embed=started, attachments=[], view=None)

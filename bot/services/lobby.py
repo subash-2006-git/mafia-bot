@@ -27,6 +27,7 @@ class Lobby:
     voice_channel_id: int | None = None  # set when the game uses voice
     settings: Any = None
     pinged: dict[int, Any] = field(default_factory=dict)  # who got the ping role
+    art: dict = field(default_factory=dict)  # this server's own pictures
     members: dict[int, Any] = field(default_factory=dict)  # real players only
     task: asyncio.Task | None = None  # runs the rounds
     turn: Any = None  # the night turn in progress

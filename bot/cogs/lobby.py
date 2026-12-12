@@ -39,6 +39,10 @@ async def create(interaction: discord.Interaction) -> None:
     except LobbyError as error:
         await interaction.response.send_message(str(error), ephemeral=True)
         return
+    try:  # the reply is due within three seconds
+        lobby.art = await asyncio.wait_for(bot.repo.get_art(lobby.guild_id), 1.5)
+    except TimeoutError:
+        pass  # loaded again when the game starts
     view = LobbyView(bot, lobby)
     try:
         await interaction.response.send_message(**lobby_card(lobby), view=view)
@@ -56,9 +60,9 @@ async def create(interaction: discord.Interaction) -> None:
 async def status(interaction: discord.Interaction) -> None:
     lobby = interaction.client.lobbies.get(interaction.guild_id)
     if lobby is None:
-        text = "No game here. Start one with /mafia create."
+        text = "💤 No game here. Start one with /mafia create."
     else:
-        state = "Game in progress" if lobby.started else "Waiting for players"
+        state = "🎲 Game in progress" if lobby.started else "⏳ Waiting for players"
         text = f"**{state}** in <#{lobby.channel_id}>\n{player_list(lobby)}"
     await interaction.response.send_message(text, ephemeral=True)
 
