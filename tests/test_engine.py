@@ -4,13 +4,13 @@ from collections import Counter
 import pytest
 
 from bot.engine import (Game, GameError, MafiaRule, NightResult, Phase, Role, Rules,
-                        Team, TieRule, VoteResult, deal_roles, mafia_count)
+                        Team, TieRule, VoteResult, deal_roles)
 
 
 def make_game(players=7, **rules):
     """A game with known roles: mafia first, then doctor, detective, civilians."""
     game = Game(list(range(1, players + 1)), Rules(**rules), random.Random(0))
-    mafia = mafia_count(players)
+    mafia = {5: 1, 7: 2, 10: 3}[players]  # fixed for these tests, whatever gets dealt
     order = [Role.MAFIA] * mafia + [Role.DOCTOR, Role.DETECTIVE]
     order += [Role.CIVILIAN] * (players - len(order))
     for player, role in zip(game.players.values(), order):
@@ -39,12 +39,12 @@ def to_vote(game):
     game.start_vote()
 
 
-@pytest.mark.parametrize("players, mafia", [(5, 1), (6, 1), (7, 2), (9, 2), (10, 3),
-                                            (13, 3), (14, 4), (17, 4), (18, 5), (20, 5)])
-def test_role_counts(players, mafia):
+@pytest.mark.parametrize("players, mafia, special", [
+    (5, 1, 1), (9, 1, 1), (10, 2, 1), (15, 2, 1), (16, 3, 2), (20, 3, 2)])
+def test_role_counts(players, mafia, special):
     counts = Counter(deal_roles(range(players)).values())
     assert counts[Role.MAFIA] == mafia
-    assert counts[Role.DOCTOR] == counts[Role.DETECTIVE] == 1
+    assert counts[Role.DOCTOR] == counts[Role.DETECTIVE] == special
     assert sum(counts.values()) == players
 
 
@@ -268,3 +268,31 @@ def test_random_games_finish(players, rules):
                 game.resolve_vote()
         assert game.winner is not None, (players, seed)
         assert (game.winner is Team.TOWN) == (not game.living(Role.MAFIA))
+
+
+def test_two_doctors_and_two_detectives():
+    game = Game(list(range(16)), rng=random.Random(1))
+    mafia = [p.id for p in game.living(Role.MAFIA)]
+    first, second = [p.id for p in game.living(Role.DOCTOR)]
+    checker, other = [p.id for p in game.living(Role.DETECTIVE)]
+    victim = next(p.id for p in game.living(Role.CIVILIAN))
+
+    for actor in mafia:
+        game.night_action(actor, victim)
+    game.night_action(first, victim)
+    assert not game.turn_done(Role.DOCTOR)  # waits for both
+    game.night_action(second, checker)
+    assert game.turn_done(Role.DOCTOR)
+
+    game.night_action(checker, mafia[0])
+    assert game.night_targets(checker) == [] and game.night_targets(other)
+    assert not game.turn_done(Role.DETECTIVE)
+    game.night_action(other, mafia[0])
+    assert game.turn_done(Role.DETECTIVE)
+
+    assert game.resolve_night() == NightResult(saved=victim)  # either doctor's save counts
+    game.start_vote()
+    game.resolve_vote()
+    assert victim not in game.night_targets(first) and checker in game.night_targets(first)
+    assert checker not in game.night_targets(second) and victim in game.night_targets(second)
+

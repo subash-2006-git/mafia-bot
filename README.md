@@ -61,6 +61,16 @@ each command twice.
 | `/mafia help` | anyone | rules |
 | `/mafia-fill` | host, test server only | add test players |
 
+## Roles
+
+| Players | Mafia | Doctors | Detectives |
+|---|---|---|---|
+| 5 to 9 | 1 | 1 | 1 |
+| 10 to 15 | 2 | 1 | 1 |
+| 16 to 20 | 3 | 2 | 2 |
+
+Everyone else is a Civilian.
+
 ## How a round goes
 
 Everything private happens in the game channel as replies only you can see. No DMs.

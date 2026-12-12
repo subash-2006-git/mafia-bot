@@ -2,6 +2,7 @@ import pytest
 from fakes import Target
 
 from bot.client import MafiaBot
+from bot.engine import roles
 from bot.views import theme
 
 
@@ -16,3 +17,9 @@ def artwork(monkeypatch, tmp_path):
     """Tests start with no artwork, whatever is in assets/."""
     monkeypatch.setattr(theme, "ASSETS", tmp_path)
     return tmp_path
+
+
+@pytest.fixture
+def two_mafia_at_seven(monkeypatch):
+    """A second mafioso without needing ten players."""
+    monkeypatch.setattr(roles, "_ROLES_BY_SIZE", ((6, 1, 1), (9, 2, 1), (20, 3, 2)))

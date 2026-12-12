@@ -13,6 +13,7 @@ from bot.views.role import RoleView, role_text
 
 GUILD = 1
 PEOPLE = [100, 101, 102, 103, 104]
+pytestmark = pytest.mark.usefixtures("two_mafia_at_seven")
 
 
 @pytest.fixture
@@ -182,3 +183,14 @@ async def test_fill_command_only_in_test_server(bot):
     await plain.setup_hook()
     assert [c.name for c in plain.tree.get_commands()] == ["mafia"]
     await plain.close()
+
+
+async def test_start_pings_the_players_role(bot):
+    lobby, channel = begun_lobby(bot), make_lobby_channel()
+    role = MagicMock(mention="<@&42>")
+    lobby.pinged = {100: (Target(100), role), 101: (Target(101), role)}
+    await start_game(bot, lobby, channel)
+    call = channel.guild.create_text_channel.return_value.send.await_args
+    assert call.kwargs["content"].count("<@&42>") == 1
+    assert call.kwargs["allowed_mentions"].roles == [role]
+

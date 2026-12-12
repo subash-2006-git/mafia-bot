@@ -24,21 +24,26 @@ class Role(Enum):
         return Team.MAFIA if self is Role.MAFIA else Team.TOWN
 
 
-# (largest player count, number of mafia)
-_MAFIA_BY_SIZE = ((6, 1), (9, 2), (13, 3), (17, 4), (20, 5))
+# (largest player count, mafia, doctors and also detectives)
+_ROLES_BY_SIZE = ((9, 1, 1), (15, 2, 1), (20, 3, 2))
+
+
+def role_counts(players: int) -> tuple[int, int]:
+    """How many mafia, and how many each of doctors and detectives."""
+    if not MIN_PLAYERS <= players <= MAX_PLAYERS:
+        raise ValueError(f"A game needs {MIN_PLAYERS} to {MAX_PLAYERS} players.")
+    return next((mafia, special) for limit, mafia, special in _ROLES_BY_SIZE if players <= limit)
 
 
 def mafia_count(players: int) -> int:
-    if not MIN_PLAYERS <= players <= MAX_PLAYERS:
-        raise ValueError(f"A game needs {MIN_PLAYERS} to {MAX_PLAYERS} players.")
-    return next(count for limit, count in _MAFIA_BY_SIZE if players <= limit)
+    return role_counts(players)[0]
 
 
 def deal_roles(player_ids: Sequence[int], rng: random.Random | None = None) -> dict[int, Role]:
     if len(set(player_ids)) != len(player_ids):
         raise ValueError("A player can only join once.")
-    mafia = mafia_count(len(player_ids))
-    roles = [Role.MAFIA] * mafia + [Role.DOCTOR, Role.DETECTIVE]
+    mafia, special = role_counts(len(player_ids))
+    roles = [Role.MAFIA] * mafia + [Role.DOCTOR] * special + [Role.DETECTIVE] * special
     roles += [Role.CIVILIAN] * (len(player_ids) - len(roles))
     # SystemRandom so role order cannot be predicted from earlier games.
     (rng or random.SystemRandom()).shuffle(roles)

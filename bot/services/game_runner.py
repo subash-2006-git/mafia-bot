@@ -80,13 +80,23 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
             lobby.guild_id, lobby.channels.channel.id, lobby.host_id,
             {p.id: p.role for p in lobby.game.players.values()})
     if bot.lobbies.is_current(lobby):
-        await lobby.channels.channel.send(**intro_card(lobby), view=RoleView(bot, lobby))
+        await lobby.channels.channel.send(
+            **ping_players(lobby), **intro_card(lobby), view=RoleView(bot, lobby))
         if voice_note:
             await lobby.channels.channel.send(voice_note)
     if not bot.lobbies.is_current(lobby):
         await teardown(bot, lobby)
         return False
     return True
+
+
+def ping_players(lobby: Lobby) -> dict:
+    """Mention the Mafia Ping role so players find the game channel. Empty without the role."""
+    roles = {role for _, role in lobby.pinged.values()}
+    if not roles:
+        return {}
+    return {"content": " ".join(r.mention for r in roles) + " 👇 Check your role here.",
+            "allowed_mentions": discord.AllowedMentions(roles=list(roles))}
 
 
 def choose_voice(lobby: Lobby, guild: discord.Guild) -> tuple[int | None, str | None]:

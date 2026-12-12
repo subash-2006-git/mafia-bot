@@ -15,8 +15,8 @@ The article leaves several points open. These are my defaults.
 
 | Point | Default | Source |
 |---|---|---|
-| Mafia count | 5-6 players: 1; 7-9: 2; 10-13: 3; 14-17: 4; 18-20: 5 | scaled (article needs 10+, uses 3) |
-| Doctor, Detective | one of each; the rest are Civilians | article |
+| Mafia count | 5-9 players: 1; 10-15: 2; 16-20: 3 | my rule |
+| Doctor, Detective | one of each up to 15 players, two of each from 16; the rest are Civilians | my rule |
 | Night order | Mafia, Doctor, Detective take turns from night 1, choosing privately with a confirm step | my rule (changed) |
 | Turn length | 40s each (settable); the next starts once everyone in that role confirms. A dead role's turn still takes 10-25s | my rule |
 | Mafia kill | the most picked dies, a tie kills nobody (setting: all who vote must agree) | my rule |

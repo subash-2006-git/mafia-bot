@@ -25,7 +25,7 @@ def fake_actions(lobby: Lobby, role: Role) -> None:
                     continue  # wait for the real players to choose
                 choice = next(iter(game.mafia_votes.values()), None) or random.choice(targets)
             game.night_action(player.id, choice)
-        elif player.role is not Role.DOCTOR or not game.doctor_has_chosen:
+        elif player.role is not Role.DOCTOR or not game.has_protected(player.id):
             game.night_action(player.id, random.choice(targets))
 
 

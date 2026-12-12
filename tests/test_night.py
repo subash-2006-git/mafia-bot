@@ -13,6 +13,7 @@ from bot.services.fake_players import fake_actions
 from bot.views.night import NightTurn
 
 PEOPLE = [100, 101, 102, 103, 104, 105, 106]  # 7 players: 2 mafia
+pytestmark = pytest.mark.usefixtures("two_mafia_at_seven")
 
 
 @pytest.fixture

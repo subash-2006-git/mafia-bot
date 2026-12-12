@@ -60,14 +60,14 @@ class Game:
         self.phase = Phase.NIGHT
         self.round = 1  # night N is followed by day N
         self.winner: Team | None = None
-        self._last_protected: int | None = None
+        self._last_protected: dict[int, int] = {}  # doctor -> who they saved
         self._reset_night()
         self._reset_day()
 
     def _reset_night(self) -> None:
         self.mafia_votes: dict[int, int] = {}
-        self._protected: int | None = None
-        self._investigated = False
+        self._protected: dict[int, int] = {}  # doctor -> target
+        self._investigated: set[int] = set()  # detectives who have checked
 
     def _reset_day(self) -> None:
         self.nominees: list[int] = []  # who can be voted for
@@ -85,18 +85,17 @@ class Game:
         actor = self._living_player(actor_id, Phase.NIGHT)
         if actor.role is Role.CIVILIAN:
             return []
-        if actor.role is Role.DETECTIVE and self._investigated:
+        if actor_id in self._investigated:
             return []
         excluded = {
             Role.MAFIA: {p.id for p in self.living(Role.MAFIA)},
-            Role.DOCTOR: {self._last_protected},  # may save themself
+            Role.DOCTOR: {self._last_protected.get(actor_id)},  # may save themself
             Role.DETECTIVE: {actor_id},
         }[actor.role]
         return [p.id for p in self.living() if p.id not in excluded]
 
-    @property
-    def doctor_has_chosen(self) -> bool:
-        return self._protected is not None
+    def has_protected(self, doctor_id: int) -> bool:
+        return doctor_id in self._protected
 
     def turn_done(self, role: Role) -> bool:
         """True when nobody with this role is left to act tonight."""
@@ -104,9 +103,9 @@ class Game:
         if role is Role.MAFIA:
             return all(p.id in self.mafia_votes for p in self.living(Role.MAFIA))
         if role is Role.DOCTOR:
-            return not self.living(Role.DOCTOR) or self._protected is not None
+            return all(p.id in self._protected for p in self.living(Role.DOCTOR))
         if role is Role.DETECTIVE:
-            return not self.living(Role.DETECTIVE) or self._investigated
+            return all(p.id in self._investigated for p in self.living(Role.DETECTIVE))
         return True
 
     def night_complete(self) -> bool:
@@ -131,9 +130,9 @@ class Game:
         if role is Role.MAFIA:
             self.mafia_votes[actor_id] = target_id
         elif role is Role.DOCTOR:
-            self._protected = target_id
+            self._protected[actor_id] = target_id
         else:
-            self._investigated = True
+            self._investigated.add(actor_id)
             return self.players[target_id].role
         return None
 
@@ -142,12 +141,12 @@ class Game:
         result = NightResult()
         target = mafia_target(self.mafia_votes.values(), self.rules.mafia_rule)
         if target is not None:
-            if target == self._protected:
+            if target in self._protected.values():
                 result = NightResult(saved=target)
             else:
                 self.players[target].alive = False
                 result = NightResult(killed=target)
-        self._last_protected = self._protected
+        self._last_protected = dict(self._protected)
         self._reset_night()
         if not self._check_win():
             self._reset_day()

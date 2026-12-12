@@ -12,6 +12,7 @@ class Target:
         self.id = id
         self.display_name = f"user{id}"
         self.voice = None
+        self.remove_roles = AsyncMock()
 
 
 def make_lobby_channel(permissions=None):
