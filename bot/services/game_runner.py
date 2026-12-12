@@ -234,9 +234,13 @@ async def hold_vote(bot, lobby: Lobby, moment: str, title: str, intro: str,
     header = f"{intro}\n⏳ Voting ends {deadline}."
     status = None
 
+    def counted() -> discord.Embed:
+        return embed(moment, title, f"{header}\n{vote_status(lobby)}")
+
     async def show_count(_choice=None) -> None:
-        if status is not None:
-            await status.edit(embed=embed(moment, title, f"{header}\n{vote_status(lobby)}"))
+        # The last voter's update arrives after voting closes, when the numbers have moved on.
+        if status is not None and vote.open:
+            await status.edit(embed=counted())
 
     vote = lobby.vote = DayVote(bot, lobby, deadline, show_count)
     fake_votes(lobby)
@@ -249,7 +253,7 @@ async def hold_vote(bot, lobby: Lobby, moment: str, title: str, intro: str,
     await vote.close()
     lobby.vote = None
     button.stop()
-    await status.edit(view=None)
+    await status.edit(embed=counted(), view=None)  # the final count, before anyone is removed
 
     ballots = dict(game.ballots)
     result = game.resolve_vote()

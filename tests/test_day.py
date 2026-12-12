@@ -103,6 +103,19 @@ async def test_voting_is_open_as_soon_as_the_day_starts(bot):
     assert lobby.vote is None
 
 
+async def test_count_is_right_after_the_last_vote(bot):
+    lobby = await started(bot, discussion_seconds=30, vote_seconds=5)
+    status = AsyncMock()
+    lobby.channels.channel.send.return_value = status
+    day = await open_day(bot, lobby)
+    for voter in PEOPLE:
+        await cast(lobby, voter, 101 if voter != 101 else None)
+    await asyncio.wait_for(day, 2)
+    shown = [c.kwargs["embed"].description for c in status.edit.await_args_list
+             if "embed" in c.kwargs]
+    assert "7 of 7 have voted" in shown[-1]  # not "7 of 6", once 101 is out
+
+
 async def test_revote_then_nobody(bot):
     lobby = await started(bot, discussion_seconds=1, vote_seconds=1,
                           tie_rule=TieRule.REVOTE)
