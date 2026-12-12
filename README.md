@@ -77,7 +77,8 @@ Everything private happens in the game channel as replies only you can see. No D
 
 1. Press **My role** to see your role. The first night falls 15 seconds later.
 2. **Night:** the Mafia, then the Doctor, then the Detective press **Night action**.
-   Pick a name, then **Confirm**. Each turn lasts up to 40 seconds.
+   Pick a name, then **Confirm**. Each turn lasts up to 40 seconds. After a kill, only
+   the Mafia are told the victim's role, in their private thread.
 3. **Day:** talk, and press **Vote** whenever you've decided (or Skip). Most votes is
    out. The day lasts 90 seconds for five players, plus 15 for each extra living
    player, plus 60, and ends early once everyone has voted.

@@ -195,7 +195,20 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
         await set_speakers(channels, lobby.members, chat=living, thread=living)
         await mute(bot, lobby, dead(lobby))
     await channels.channel.send(**morning_card(lobby, result))
+    if result.killed is not None:
+        await tell_mafia_role(lobby, result.killed)
     return result
+
+
+async def tell_mafia_role(lobby: Lobby, victim: int) -> None:
+    """Only the Mafia learn who they killed: it goes to their private thread."""
+    role = lobby.game.players[victim].role
+    try:
+        await lobby.channels.mafia_thread.send(
+            f"🩸 {discord.utils.escape_markdown(lobby.name(victim))} was "
+            f"{ROLE_EMOJI[role]} **{role.value}**.")
+    except discord.HTTPException as error:
+        log.warning("Could not tell the Mafia a role: %s", error)
 
 
 def morning_card(lobby: Lobby, result: NightResult) -> dict:

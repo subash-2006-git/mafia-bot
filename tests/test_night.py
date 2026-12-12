@@ -237,3 +237,17 @@ async def test_first_night_waits_after_roles(bot, monkeypatch):
     await game_runner.before_first_night(lobby)
     assert asyncio.get_running_loop().time() - start >= 0.09
     assert "Night falls" in text_of(lobby.channels.channel.send.await_args)
+
+
+async def test_only_the_mafia_learn_the_victims_role(bot):
+    lobby = await started(bot, night_seconds=0, reveal_roles=False)
+    victim = ids(lobby, Role.DOCTOR)[0]
+    for actor in ids(lobby, Role.MAFIA):
+        lobby.game.night_action(actor, victim)
+    await game_runner.play_night(bot, lobby)
+
+    told = lobby.channels.mafia_thread.send.await_args.args[0]
+    assert lobby.name(victim) in told and "**doctor**" in told
+    assert "**doctor**" not in " ".join(
+        map(text_of, lobby.channels.channel.send.await_args_list))
+
