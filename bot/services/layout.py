@@ -63,18 +63,18 @@ def find(channels: Sequence, ids: LayoutIds = LayoutIds()) -> Layout:
 async def fetch_channels(guild) -> list:
     """The server's channels as they are now, leaving out kinds discord.py can't read.
 
-    guild.fetch_channels() gives up on the whole server if it meets one new channel type.
+    guild.fetch_channels() gives up on the whole server if it meets one new channel type,
+    and asking a second time would use up Discord's small allowance for this request.
     """
-    try:
+    if not isinstance(guild, discord.Guild):  # a stand-in in the tests
         return list(await guild.fetch_channels())
-    except discord.InvalidData:
-        state = guild._state  # no public way to convert the channels one at a time
-        channels = []
-        for data in await state.http.get_all_guild_channels(guild.id):
-            kind, _ = discord.channel._guild_channel_factory(data["type"])
-            if kind is not None:
-                channels.append(kind(guild=guild, state=state, data=data))
-        return channels
+    state = guild._state  # no public way to convert the channels one at a time
+    channels = []
+    for data in await state.http.get_all_guild_channels(guild.id):
+        kind, _ = discord.channel._guild_channel_factory(data["type"])
+        if kind is not None:
+            channels.append(kind(guild=guild, state=state, data=data))
+    return channels
 
 
 def is_game(channel) -> bool:

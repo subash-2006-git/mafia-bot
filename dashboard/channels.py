@@ -1,9 +1,14 @@
 """Channel management for the dashboard: Discord over HTTP only, no second connection."""
 
+import asyncio
+
 import discord
 
 from bot.services import layout
 from bot.services.layout import KINDS, LayoutIds
+
+
+WAIT_SECONDS = 45  # Discord makes us wait out its limits; renames can be ten minutes
 
 
 class ChannelError(Exception):
@@ -13,9 +18,8 @@ class ChannelError(Exception):
 class ChannelManager:
     def __init__(self, token: str) -> None:
         self._token = token
-        # Raise instead of waiting out a long rate limit (renames allow about two
-        # per channel every ten minutes).
-        self.client = discord.Client(intents=discord.Intents.none(), max_ratelimit_timeout=30)
+        # Not max_ratelimit_timeout: discord.py then refuses requests that are still allowed.
+        self.client = discord.Client(intents=discord.Intents.none())
 
     async def _guild(self, guild_id: int):
         if self.client.user is None:
@@ -24,11 +28,11 @@ class ChannelManager:
 
     async def _run(self, operation):
         try:
-            return await operation()
-        except discord.RateLimited as error:
+            return await asyncio.wait_for(operation(), WAIT_SECONDS)
+        except TimeoutError:
             raise ChannelError(
-                f"Discord is limiting requests. Try again in {int(error.retry_after) + 1} "
-                "seconds. (A channel can only be renamed about twice in 10 minutes.)") from None
+                "Discord is making us wait, so this stopped. A channel can only be renamed "
+                "about twice in 10 minutes. Reload in a minute to see what changed.") from None
         except discord.Forbidden:
             raise ChannelError("The bot isn't allowed to do that. Give it Manage Channels "
                                "and Manage Roles, and access to those channels.") from None

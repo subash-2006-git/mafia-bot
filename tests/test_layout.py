@@ -148,9 +148,9 @@ async def test_setup_command():
 
 
 async def test_a_channel_type_discord_py_cannot_read_is_skipped():
-    guild = MagicMock()
+    guild = MagicMock(spec=discord.Guild)
     guild.id = 1
-    guild.fetch_channels = AsyncMock(side_effect=discord.InvalidData("Unknown channel type 20"))
+    guild._state = MagicMock()
     text = {"id": "5", "type": 0, "name": "mafia-game-3", "position": 0, "guild_id": "1"}
     guild._state.http.get_all_guild_channels = AsyncMock(
         return_value=[text, {"id": "6", "type": 20, "name": "new-thing"}])

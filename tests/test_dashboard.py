@@ -1,6 +1,6 @@
 """The local dashboard, with a pretend database and Discord."""
 
-import re
+import asyncio
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
@@ -12,6 +12,7 @@ from discord_server import BOT, Server
 from bot.db.repo import (DatabaseUnavailable, GameRecord, LeaderboardEntry, Settings)
 from bot.engine import TieRule
 from bot.services.layout import LayoutIds
+from dashboard import channels
 from dashboard.app import TOKEN, create_app
 from dashboard.channels import ChannelManager
 from dashboard.forms import parse
@@ -144,11 +145,16 @@ async def test_set_up_choose_and_rename(site):
     assert repo.save_layout.await_args.args[1].play == saved.play
 
 
-async def test_rename_rate_limit(site):
+async def test_a_long_wait_is_given_up(site, monkeypatch):
     client, repo, token = site
     await act(client, token, action="setup")
-    repo.server.named("mafia-lobby").edit.side_effect = discord.RateLimited(600)
-    assert "Try again in 601 seconds" in await act(client, token, action="rename", name_lobby="x")
+
+    async def wait_for_discord(**_):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(channels, "WAIT_SECONDS", 0.1)
+    repo.server.named("mafia-lobby").edit.side_effect = wait_for_discord
+    assert "making us wait" in await act(client, token, action="rename", name_lobby="x")
 
 
 async def test_delete_asks_first(site):
