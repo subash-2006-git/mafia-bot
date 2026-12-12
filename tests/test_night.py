@@ -234,9 +234,10 @@ async def test_first_night_waits_after_roles(bot, monkeypatch):
     lobby = await started(bot, night_seconds=0)
     monkeypatch.setattr(game_runner, "FIRST_NIGHT_DELAY_SECONDS", 0.1)
     start = asyncio.get_running_loop().time()
-    await game_runner.before_first_night(lobby)
+    await game_runner.before_first_night(bot, lobby)
     assert asyncio.get_running_loop().time() - start >= 0.09
     assert "Night falls" in text_of(lobby.channels.channel.send.await_args)
+    assert speakers(lobby) == set() == speakers(lobby, "send_messages_in_threads")
 
 
 async def test_only_the_mafia_learn_the_victims_role(bot):

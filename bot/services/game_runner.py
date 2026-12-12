@@ -129,7 +129,7 @@ def start_rounds(bot, lobby: Lobby) -> None:
 async def _run_rounds(bot, lobby: Lobby) -> None:
     try:
         game = lobby.game
-        await before_first_night(lobby)
+        await before_first_night(bot, lobby)
         while game.phase is not Phase.ENDED:
             if game.phase is Phase.NIGHT:
                 await play_night(bot, lobby)
@@ -147,7 +147,10 @@ async def _run_rounds(bot, lobby: Lobby) -> None:
                 pass
 
 
-async def before_first_night(lobby: Lobby) -> None:
+async def before_first_night(bot, lobby: Lobby) -> None:
+    """Everyone is silent, in chat and voice, while they read their roles."""
+    await set_speakers(lobby.channels, lobby.members, chat=(), thread=())
+    await mute(bot, lobby, set(lobby.members))
     await lobby.channels.channel.send(**card(
         "night", "🌆 Get ready",
         f"👇 Check your role with **My role**.\n⏳ Night falls {_deadline(FIRST_NIGHT_DELAY_SECONDS)}."))

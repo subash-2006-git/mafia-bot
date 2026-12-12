@@ -137,3 +137,12 @@ async def test_text_only_when_off_or_not_allowed(bot, settings, host):
     assert lobby.voice_channel_id is None
     await game_runner.mute(bot, lobby, set(people))
     assert muted(people) == set()
+
+
+async def test_everyone_is_muted_while_getting_ready(bot):
+    lobby, people = await start(bot)
+    await game_runner.before_first_night(bot, lobby)
+    assert muted(people) == set(people)
+    await game_runner.teardown(bot, lobby)
+    assert muted(people) == set()
+

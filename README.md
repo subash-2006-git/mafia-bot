@@ -75,7 +75,8 @@ Everyone else is a Civilian.
 
 Everything private happens in the game channel as replies only you can see. No DMs.
 
-1. Press **My role** to see your role. The first night falls 15 seconds later.
+1. Press **My role** to see your role. The first night falls 15 seconds later;
+   everyone is muted in chat and voice until then.
 2. **Night:** the Mafia, then the Doctor, then the Detective press **Night action**.
    Pick a name, then **Confirm**. Each turn lasts up to 40 seconds. After a kill, only
    the Mafia are told the victim's role, in their private thread.
