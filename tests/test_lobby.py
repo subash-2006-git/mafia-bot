@@ -146,3 +146,15 @@ async def test_timeout_closes_only_an_open_lobby(bot):
     await press(bot, other.view, "Start", 100)
     await other.view.on_timeout()
     assert bot.lobbies.get(GUILD) is other
+
+
+async def test_everyone_who_joins_is_asked_to_open_dms(bot):
+    host = await run(bot, "create", 100)
+    lobby = bot.lobbies.get(GUILD)
+    joiner = await press(bot, lobby.view, "Join", 101)
+    for interaction in (host, joiner):
+        call = interaction.followup.send.await_args
+        assert "Turn on your DMs" in call.args[0] and call.kwargs["ephemeral"]
+
+    again = await press(bot, lobby.view, "Join", 101)  # refused, so no reminder
+    again.followup.send.assert_not_awaited()

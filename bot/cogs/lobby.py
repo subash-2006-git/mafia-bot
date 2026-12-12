@@ -6,7 +6,8 @@ from discord.ext import commands
 
 from bot.services.game_runner import teardown
 from bot.services.lobby import LobbyError
-from bot.views.lobby import LobbyView, close_message, lobby_card, player_list
+from bot.views.lobby import (DM_REMINDER, LobbyView, close_message, lobby_card,
+                             player_list)
 
 
 @app_commands.command(name="create", description="Open a Mafia lobby in this channel")
@@ -32,6 +33,7 @@ async def create(interaction: discord.Interaction) -> None:
     # A plain channel message: the interaction's own token expires after 15 minutes.
     sent = await interaction.original_response()
     lobby.message = interaction.channel.get_partial_message(sent.id)
+    await interaction.followup.send(DM_REMINDER, ephemeral=True)  # the host joins too
 
 
 @app_commands.command(name="status", description="Show this server's Mafia game")

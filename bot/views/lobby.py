@@ -15,6 +15,12 @@ log = logging.getLogger(__name__)
 LOBBY_TIMEOUT = 15 * 60  # seconds without a button press
 
 
+DM_REMINDER = (
+    "📬 **Turn on your DMs** before the game starts: I send your role and your choices there.\n"
+    "Right-click (on a phone, tap) the server's name → **Privacy Settings** → "
+    "allow **Direct Messages**.")
+
+
 def player_list(lobby: Lobby) -> str:
     return "\n".join(
         f"{number}. {lobby.mention(user_id)}" + (" 👑" if user_id == lobby.host_id else "")
@@ -75,6 +81,7 @@ class LobbyView(SafeView):
             await interaction.response.send_message(str(error), ephemeral=True)
             return
         await interaction.response.edit_message(embed=lobby_embed(self.lobby))
+        await interaction.followup.send(DM_REMINDER, ephemeral=True)
 
     @discord.ui.button(label="Leave", emoji="🚪", style=discord.ButtonStyle.secondary)
     async def leave(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:

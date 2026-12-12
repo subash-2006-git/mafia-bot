@@ -8,7 +8,7 @@ from fakes import make_lobby_channel, text_of
 from bot.client import MafiaBot
 from bot.config import Config
 from bot.db.repo import Settings
-from bot.engine import NightResult, Phase, Role
+from bot.engine import GameError, NightResult, Phase, Role
 from bot.services import game_runner
 from bot.services.fake_players import fake_actions
 from bot.views.night import NightTurn
@@ -168,6 +168,21 @@ async def test_dead_doctor_still_gets_a_turn(bot, monkeypatch):
     start = asyncio.get_running_loop().time()
     await game_runner.play_night(bot, lobby)
     assert asyncio.get_running_loop().time() - start >= 0.18
+
+
+async def test_eliminated_doctor_cannot_save(bot):
+    lobby = await started(bot, night_seconds=0)
+    doctor = ids(lobby, Role.DOCTOR)[0]
+    lobby.game.players[doctor].alive = False
+    victim = ids(lobby, Role.CIVILIAN)[0]
+    for user_id in ids(lobby, Role.MAFIA):
+        lobby.game.night_action(user_id, victim)
+    turn = NightTurn(bot, lobby, Role.DOCTOR, "soon")
+    assert turn.actors() == [] and turn.refusal(doctor) == "You're dead."
+    with pytest.raises(GameError):
+        lobby.game.night_action(doctor, victim)
+    assert (await game_runner.play_night(bot, lobby)).killed == victim
+    lobby.members[doctor].send.assert_not_awaited()
 
 
 async def test_closed_dms_use_the_channel_button(bot):
