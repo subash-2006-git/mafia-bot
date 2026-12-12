@@ -16,8 +16,7 @@ PEOPLE = [100, 101, 102, 103, 104, 105, 106]
 
 
 @pytest.fixture
-async def bot(monkeypatch):
-    monkeypatch.setattr(game_runner, "FIRST_NIGHT_SECONDS", 0)
+async def bot():
     bot = MafiaBot(Config(token="x"))
     await bot.setup_hook()
     bot.repo.record_start = AsyncMock(return_value=7)

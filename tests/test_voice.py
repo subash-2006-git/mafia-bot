@@ -78,8 +78,7 @@ async def test_failed_unmute_is_retried():
 
 
 @pytest.fixture
-async def bot(monkeypatch):
-    monkeypatch.setattr(game_runner, "FIRST_NIGHT_SECONDS", 0)
+async def bot():
     bot = MafiaBot(Config(token="x"))
     await bot.setup_hook()
     yield bot

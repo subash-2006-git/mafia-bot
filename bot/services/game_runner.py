@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import random
 import time
 
 import discord
@@ -13,13 +14,17 @@ from bot.services.lobby import Lobby
 from bot.services.fake_players import (fake_actions, fake_nomination, fake_second,
                                        fake_votes)
 from bot.views.day import DayView, VoteView, safe_name, vote_status
-from bot.views.night import NightView
-from bot.views.role import RoleView, intro_card, send_roles
-from bot.views.theme import ROLE_EMOJI, card
+from bot.services.dm import send_dm
+from bot.views.night import TURNS, WAITING, NightTurn
+from bot.views.picker import FallbackView
+from bot.views.role import (RoleView, all_roles, intro_card, report_closed_dms,
+                            send_roles)
+from bot.views.theme import ROLE_EMOJI, card, embed
 
 log = logging.getLogger(__name__)
 
-FIRST_NIGHT_SECONDS = 30
+# A dead Doctor or Detective's turn still takes a while, so nobody can tell.
+DEAD_TURN_SECONDS = (10, 25)
 HIDE_AFTER_SECONDS = 5 * 60
 
 
@@ -136,33 +141,38 @@ async def _run_rounds(bot, lobby: Lobby) -> None:
 
 
 async def play_night(bot, lobby: Lobby) -> NightResult:
+    """The Mafia, the Doctor and the Detective take turns; then it is morning."""
     game, channels = lobby.game, lobby.channels
     living = {p.id for p in game.living()}
     await set_speakers(channels, lobby.members, chat=(), thread=living)
     await mute(bot, lobby, set(lobby.members))
-
     if game.round == 1:
         team = ", ".join(lobby.mention(p.id) for p in game.living(Role.MAFIA))
         await channels.mafia_thread.send(f"You are the Mafia: {team}. Get to know each other.")
-        await channels.channel.send(**card(
-            "night", "🌙 Night 1",
-            f"😴 Everyone sleeps while the Mafia meet.\n"
-            f"⏳ Morning comes {_deadline(FIRST_NIGHT_SECONDS)}."))
-        await asyncio.sleep(FIRST_NIGHT_SECONDS)
-    else:
-        lobby.night_done = asyncio.Event()
-        fake_actions(lobby)
-        view = NightView(bot, lobby)
-        message = await channels.channel.send(**card(
-            "night", f"🌙 Night {game.round}",
-            f"🤫 Everyone press **Night action**.\n"
-            f"⏳ Morning comes {_deadline(lobby.settings.night_seconds)}."), view=view)
-        try:
-            await asyncio.wait_for(lobby.night_done.wait(), lobby.settings.night_seconds)
-        except TimeoutError:
-            pass
-        view.stop()
-        await message.edit(view=None)
+
+    title = f"🌙 Night {game.round}"
+    status = await channels.channel.send(**card("night", title, WAITING[Role.MAFIA]))
+    button = None
+    for role in TURNS:
+        if role is not TURNS[0]:
+            await status.edit(embed=embed("night", title, WAITING[role]))
+        seconds = lobby.settings.night_seconds
+        if not game.living(role):
+            await asyncio.sleep(min(seconds, random.uniform(*DEAD_TURN_SECONDS)))
+            continue
+        turn = lobby.turn = NightTurn(bot, lobby, role, _deadline(seconds))
+        fake_actions(lobby, role)
+        turn.check()
+        await turn.deliver()
+        if lobby.dm_failed and button is None:
+            button = FallbackView("Night action", "🌙", lambda: lobby.turn)
+            await status.edit(view=button)
+        await _wait(turn.done, seconds)
+        await turn.close()
+    lobby.turn = None
+    if button is not None:
+        button.stop()
+        await status.edit(view=None)
 
     result = game.resolve_night()
     if result.killed is not None:
@@ -176,10 +186,14 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
 
 
 def morning_card(lobby: Lobby, result: NightResult) -> dict:
+    if result.saved is not None:
+        saved = lobby.mention(result.saved)
+        return card("morning_safe", "🌅 Morning",
+                    f"🔪 The Mafia tried to kill {saved}, but 💉 the Doctor saved {saved}!")
     if result.killed is None:
         return card("morning_safe", "🌅 Morning", "✨ Nobody died.")
     return card("morning_death", "🩸 Morning",
-                f"💀 {lobby.mention(result.killed)} was killed."
+                f"🔪 The Mafia killed {lobby.mention(result.killed)}."
                 + revealed_role(lobby, result.killed))
 
 
@@ -267,6 +281,11 @@ async def bury(bot, lobby: Lobby, user_id: int) -> None:
     living = {p.id for p in game.living()}
     await set_speakers(channels, lobby.members, chat=living, thread=living)
     await mute(bot, lobby, dead(lobby))
+    if user_id in lobby.members and await send_dm(
+            lobby.members[user_id],
+            content=f"**{lobby.server}** · 💀 You're out. You can see all roles now; "
+                    f"keep them secret.\n{all_roles(lobby)}") is None:
+        await report_closed_dms(bot, lobby)
 
 
 def revealed_role(lobby: Lobby, user_id: int) -> str:
@@ -304,6 +323,7 @@ async def teardown(bot, lobby: Lobby) -> None:
         task.cancel()
     game_id, lobby.game_id = lobby.game_id, None
     channels, lobby.channels = lobby.channels, None
+    lobby.turn = None
     if lobby.voice_channel_id is not None:
         lobby.voice_channel_id = None
         await bot.voice.release(lobby.guild_id)

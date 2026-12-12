@@ -30,7 +30,7 @@ class Lobby:
     dm_failed: bool = False  # someone has DMs closed, so show channel buttons
     members: dict[int, Any] = field(default_factory=dict)  # real players only
     task: asyncio.Task | None = None  # runs the rounds
-    night_done: asyncio.Event = field(default_factory=asyncio.Event)
+    turn: Any = None  # the night turn in progress
     day_done: asyncio.Event = field(default_factory=asyncio.Event)
     vote_done: asyncio.Event = field(default_factory=asyncio.Event)
 

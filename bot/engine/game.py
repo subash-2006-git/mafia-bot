@@ -102,12 +102,20 @@ class Game:
     def doctor_has_chosen(self) -> bool:
         return self._protected is not None
 
-    def night_complete(self) -> bool:
-        """True when nobody is left to act, so the night may end early."""
+    def turn_done(self, role: Role) -> bool:
+        """True when nobody with this role is left to act tonight."""
         self._require(Phase.NIGHT)
-        return (all(p.id in self.mafia_votes for p in self.living(Role.MAFIA))
-                and (not self.living(Role.DOCTOR) or self._protected is not None)
-                and (not self.living(Role.DETECTIVE) or self._investigated))
+        if role is Role.MAFIA:
+            return all(p.id in self.mafia_votes for p in self.living(Role.MAFIA))
+        if role is Role.DOCTOR:
+            return not self.living(Role.DOCTOR) or self._protected is not None
+        if role is Role.DETECTIVE:
+            return not self.living(Role.DETECTIVE) or self._investigated
+        return True
+
+    def night_complete(self) -> bool:
+        """True when nobody is left to act."""
+        return all(self.turn_done(role) for role in Role)
 
     def all_voted(self) -> bool:
         self._require(Phase.VOTE)

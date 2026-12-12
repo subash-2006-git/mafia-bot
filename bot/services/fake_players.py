@@ -6,14 +6,14 @@ from bot.engine import GameError, Phase, Role
 from bot.services.lobby import Lobby
 
 
-def fake_actions(lobby: Lobby) -> None:
-    """Let fake players act. Fake mafia side with a real teammate if there is one."""
+def fake_actions(lobby: Lobby, role: Role) -> None:
+    """Let the fake players with this role act. Fake mafia side with a real teammate if there is one."""
     game = lobby.game
     if not lobby.fakes or game.phase is not Phase.NIGHT:
         return
     real_mafia = [p for p in game.living(Role.MAFIA) if p.id not in lobby.fakes]
     choice = next((game.mafia_votes[p.id] for p in real_mafia if p.id in game.mafia_votes), None)
-    for player in game.living():
+    for player in game.living(role):
         if player.id not in lobby.fakes:
             continue
         targets = game.night_targets(player.id)
