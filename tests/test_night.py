@@ -17,8 +17,7 @@ pytestmark = pytest.mark.usefixtures("two_mafia_at_seven")
 
 
 @pytest.fixture
-async def bot(monkeypatch):
-    monkeypatch.setattr(game_runner, "DEAD_TURN_SECONDS", (0, 0))
+async def bot():
     bot = MafiaBot(Config(token="x"))
     await bot.setup_hook()
     yield bot
@@ -170,16 +169,17 @@ async def test_late_and_wrong_presses_are_refused(bot):
     assert "over" in late.response.edit_message.await_args.kwargs["content"]
 
 
-async def test_dead_doctor_still_gets_a_turn(bot, monkeypatch):
-    monkeypatch.setattr(game_runner, "DEAD_TURN_SECONDS", (0.1, 0.1))
-    lobby = await started(bot, night_seconds=1)
+async def test_dead_roles_are_not_waited_for(bot):
+    lobby = await started(bot, night_seconds=30)
     lobby.game.players[ids(lobby, Role.DOCTOR)[0]].alive = False
     lobby.game.players[ids(lobby, Role.DETECTIVE)[0]].alive = False
-    for user_id in ids(lobby, Role.MAFIA):
-        lobby.game.night_action(user_id, ids(lobby, Role.CIVILIAN)[0])
-    start = asyncio.get_running_loop().time()
-    await game_runner.play_night(bot, lobby)
-    assert asyncio.get_running_loop().time() - start >= 0.18
+    night = asyncio.create_task(game_runner.play_night(bot, lobby))
+    await settle()
+    for actor in ids(lobby, Role.MAFIA):
+        await confirm(lobby, actor, ids(lobby, Role.CIVILIAN)[0])
+    await asyncio.wait_for(night, 1)  # straight to morning
+    shown = text_of(lobby.channels.channel.send.await_args_list[0])
+    assert "Doctor" not in shown and "Detective" not in shown
 
 
 async def test_eliminated_doctor_cannot_save(bot):

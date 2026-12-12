@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import random
 import time
 
 import discord
@@ -21,8 +20,6 @@ from bot.views.theme import ROLE_EMOJI, card, embed
 
 log = logging.getLogger(__name__)
 
-# A dead Doctor or Detective's turn still takes a while, so nobody can tell.
-DEAD_TURN_SECONDS = (10, 25)
 # Time to read your role before the first night.
 FIRST_NIGHT_DELAY_SECONDS = 15
 # Discussion: the set time is for five players; each extra living player adds this.
@@ -172,19 +169,16 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
     button = ActionView("Night action", "🌙", lambda: lobby.turn)
     status = None
     for role in TURNS:
+        if not game.living(role):
+            continue  # nobody left to choose, so don't wait
         deadline = _deadline(seconds)
         text = (f"{WAITING[role]}\n👇 If that's you, press **Night action**.\n"
                 f"⏳ This turn ends {deadline}.")
-        turn = None
-        if game.living(role):
-            turn = lobby.turn = NightTurn(bot, lobby, role, deadline)
+        turn = lobby.turn = NightTurn(bot, lobby, role, deadline)
         if status is None:
             status = await channels.channel.send(**card("night", title, text), view=button)
         else:
             await status.edit(embed=embed("night", title, text))
-        if turn is None:
-            await asyncio.sleep(min(seconds, random.uniform(*DEAD_TURN_SECONDS)))
-            continue
         fake_actions(lobby, role)
         turn.check()
         await _wait(turn.done, seconds)
