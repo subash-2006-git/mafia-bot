@@ -47,13 +47,6 @@ def _name(lobby: Lobby, user_id: int) -> str:
     return discord.utils.escape_markdown(lobby.name(user_id))
 
 
-def all_roles(lobby: Lobby) -> str:
-    return "\n".join(
-        f"{ROLE_EMOJI[p.role]} {_name(lobby, p.id)}: {p.role.value}"
-        + ("" if p.alive else " (dead)")
-        for p in lobby.game.players.values())
-
-
 def role_text(lobby: Lobby, user_id: int) -> str:
     game = lobby.game
     player = game.players.get(user_id)
@@ -61,8 +54,7 @@ def role_text(lobby: Lobby, user_id: int) -> str:
         return "You're not playing in this game."
     text = f"{ROLE_EMOJI[player.role]} **{ROLE_TITLE[player.role]}.** {role_rule(lobby, player.role)}"
     if not player.alive:
-        return (f"{text}\n\nYou're dead, so you can see all roles. Keep them secret.\n"
-                f"{all_roles(lobby)}")
+        return f"{text}\n\n💀 You're dead. Everyone's roles are shown when the game ends."
     if player.role is Role.MAFIA:
         team = [_name(lobby, p.id) for p in game.players.values()
                 if p.role is Role.MAFIA and p.id != user_id]

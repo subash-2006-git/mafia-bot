@@ -165,7 +165,8 @@ async def test_role_texts(bot):
     town = next(p for p in lobby.game.players.values() if p.role is Role.CIVILIAN)
     assert "Your team" not in role_text(lobby, town.id)
     town.alive = False
-    assert "all roles" in role_text(lobby, town.id)
+    assert "You're dead" in role_text(lobby, town.id)
+    assert not any(lobby.name(p) in role_text(lobby, town.id) for p in mafia)
 
     view = RoleView(bot, lobby)
     interaction = AsyncMock()
