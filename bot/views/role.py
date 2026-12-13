@@ -57,19 +57,24 @@ def role_text(lobby: Lobby, user_id: int) -> str:
         team = [_name(lobby, p.id) for p in game.players.values()
                 if p.role is Role.MAFIA and p.id != user_id]
         text += "\nYour team: " + (", ".join(team) if team else "just you.")
+    checks = game.checks.get(user_id)
+    if checks:
+        text += "\n\n**Your checks**\n" + "\n".join(
+            f"Night {night}: {_name(lobby, target)} is {ROLE_EMOJI[role]} {role.value}"
+            for night, target, role in checks)
     return text
 
 
-class RoleView(SafeView):
-    def __init__(self, bot, lobby: Lobby) -> None:
-        super().__init__(timeout=None)
+class MyRoleButton(discord.ui.Button):
+    """Shows the presser their role. It sits on every message that has buttons."""
+
+    def __init__(self, bot, lobby: Lobby,
+                 style: discord.ButtonStyle = discord.ButtonStyle.secondary) -> None:
+        super().__init__(label="My role", emoji="🎭", style=style)
         self.bot = bot
         self.lobby = lobby
 
-    @discord.ui.button(label="My role", emoji="🎭",
-                       style=discord.ButtonStyle.primary)
-    async def my_role(self, interaction: discord.Interaction,
-                      button: discord.ui.Button) -> None:
+    async def callback(self, interaction: discord.Interaction) -> None:
         if not self.bot.lobbies.is_current(self.lobby):
             await interaction.response.send_message("This game is over.", ephemeral=True)
             return
@@ -82,3 +87,9 @@ class RoleView(SafeView):
         await interaction.response.send_message(
             **card(role.value, f"{ROLE_EMOJI[role]} Your role", text, self.lobby.art),
             ephemeral=True)
+
+
+class RoleView(SafeView):
+    def __init__(self, bot, lobby: Lobby) -> None:
+        super().__init__(timeout=None)
+        self.add_item(MyRoleButton(bot, lobby, discord.ButtonStyle.primary))

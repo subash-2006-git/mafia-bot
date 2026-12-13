@@ -10,7 +10,8 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 from discord_server import BOT, Server
 
-from bot.db.repo import (DatabaseUnavailable, GameRecord, LeaderboardEntry, Settings)
+from bot.db.repo import (DatabaseUnavailable, GameRecord, LeaderboardEntry, Settings,
+                         StatsSummary)
 from bot.engine import TieRule
 from bot.services.layout import LayoutIds
 from dashboard import channels
@@ -40,6 +41,7 @@ async def site():
     repo.leaderboard.return_value = [LeaderboardEntry(7, 2, 4)]
     repo.recent_games.return_value = [
         GameRecord(3, "finished", "town", datetime(2026, 12, 1, 20, 5, tzinfo=timezone.utc), 6)]
+    repo.summary.return_value = StatsSummary(4, 3, 6.5, {"mafia": (4, 1), "doctor": (4, 3)})
     directory = AsyncMock()
     directory.guilds.return_value = {5: "<b>Soul</b>"}
     directory.names.return_value = {7: "<script>x</script>"}
@@ -54,6 +56,18 @@ async def site():
     app = create_app(repo, directory, manager, PORT)
     async with TestClient(TestServer(app)) as client:
         yield client, repo, app[TOKEN]
+
+
+async def test_a_refused_form_keeps_what_was_typed(site):
+    client, repo, token = site
+    data = form(token=token, role_0_0="4", night_seconds="33", tie_rule="revote",
+                reveal_roles="on")
+    del data["voice"]
+    text = await (await client.post(URL, headers=HOST, data=data)).text()
+    assert "Not saved." in text and 'value="33"' in text and 'value="4"' in text
+    assert 'value="revote" selected' in text and 'name="reveal_roles" checked' in text
+    assert 'name="voice" checked' not in text
+    repo.save_settings.assert_not_awaited()
 
 
 def test_form_parsing():
@@ -99,6 +113,26 @@ async def test_stats(site):
     text = await (await client.get("/g/5/stats", headers=HOST)).text()
     assert "Town won" in text and "50%" in text
     assert "&lt;script&gt;" in text and "<script>" not in text
+    assert "75%" in text and "6.5" in text and "Doctor" in text and "Civilian" not in text
+
+
+async def test_script_is_served_and_only_from_here(site):
+    client, _, _ = site
+    page = await client.get(URL, headers=HOST)
+    assert "script-src 'self';" in page.headers["Content-Security-Policy"]
+    assert '<script src="/static/dashboard.js" defer></script>' in await page.text()
+    script = await client.get("/static/dashboard.js", headers=HOST)
+    assert script.status == 200 and script.content_type == "text/javascript"
+
+
+async def test_settings_show_presets_and_round_length(site):
+    client, repo, _ = site
+    text = await (await client.get(URL, headers=HOST)).text()
+    assert 'aria-pressed="true" data-preset' in text and "up to 6 minutes" in text
+    assert "2 at 5 players" in text and "6 at 10 players" in text
+    repo.load_settings.return_value = Settings(night_seconds=100)
+    text = await (await client.get(URL, headers=HOST)).text()
+    assert 'aria-pressed="true"' not in text and "up to 9 minutes" in text
 
 
 async def test_database_problems(site):

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import random
 import time
 
 import discord
@@ -15,12 +16,13 @@ from bot.views.day import DayVote, safe_name, vote_status
 from bot.services import layout, ping_role
 from bot.views.night import TURNS, WAITING, NightTurn
 from bot.views.picker import ActionView
-from bot.views.role import RoleView, intro_card
+from bot.views.role import MyRoleButton, RoleView, intro_card
 from bot.views.theme import ROLE_EMOJI, bar, card, embed
 
 log = logging.getLogger(__name__)
 
 HIDE_AFTER_SECONDS = 5 * 60
+DEAD_TURN_SECONDS = (8, 25)  # how long an eliminated role appears to take
 
 
 class SetupError(Exception):
@@ -189,10 +191,11 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
     title = f"🌙 Night {game.round}"
     seconds = lobby.settings.night_seconds
     button = ActionView("Night action", "🌙", lambda: lobby.turn)
+    button.add_item(MyRoleButton(bot, lobby))
     status = None
     for role in TURNS:
-        if not game.living(role):
-            continue  # nobody left to choose, so don't wait
+        if not any(p.role is role for p in game.players.values()):
+            continue  # never dealt, which everyone knows from the role counts
         deadline = _deadline(seconds)
         text = (f"{WAITING[role]}\n👇 If that's you, press **Night action**.\n"
                 f"⏳ This turn ends {deadline}.")
@@ -202,9 +205,13 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
                 **scene(lobby, "night", title, text), view=button)
         else:
             await status.edit(embed=decorate(lobby, embed("night", title, text, lobby.art)))
-        fake_actions(lobby, role)
-        turn.check()
-        await _wait(turn.done, seconds)
+        if game.living(role):
+            fake_actions(lobby, role)
+            turn.check()
+            await _wait(turn.done, seconds)
+        else:  # skipping would tell everyone this role is dead
+            low, high = DEAD_TURN_SECONDS
+            await asyncio.sleep(random.uniform(min(low, seconds), min(high, seconds)))
         await turn.close()
         lobby.turn = None
     button.stop()
@@ -300,6 +307,7 @@ async def hold_vote(bot, lobby: Lobby, moment: str, title: str, intro: str,
     vote = lobby.vote = DayVote(bot, lobby, deadline, show_count)
     fake_votes(lobby)
     button = ActionView("Vote", "⚖️", lambda: lobby.vote)
+    button.add_item(MyRoleButton(bot, lobby))
     status = await channel.send(
         **scene(lobby, moment, title, f"{header}\n{progress()}"), view=button)
     if game.all_voted():

@@ -2,6 +2,7 @@
 only to its own local address, and accepts only forms it served itself."""
 
 import secrets
+from pathlib import Path
 
 from aiohttp import web
 
@@ -18,9 +19,10 @@ TOKEN = web.AppKey("token", str)
 HOSTS = web.AppKey("hosts", set)
 CHANNELS = web.AppKey("channels", object)
 MAX_UPLOAD = 4 * 1024 * 1024  # the database's limit too
+SCRIPT = Path(__file__).with_name("dashboard.js")
 
 HEADERS = {
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; "
                                "img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-store",
@@ -66,16 +68,20 @@ async def index(request: web.Request) -> web.Response:
     return _page({}, None, "settings", pages.note("The bot isn't in any server yet."))
 
 
+async def script(request: web.Request) -> web.Response:
+    return web.Response(text=SCRIPT.read_text(encoding="utf-8"), content_type="text/javascript")
+
+
 async def _settings_page(request: web.Request, message: str = "", kind: str = "",
-                         shown: Settings | None = None) -> web.Response:
+                         typed=None) -> web.Response:
     guilds, guild_id = await _guild(request)
     repo = request.app[REPO]
     if await repo.needs_migration():
         return _page(guilds, guild_id, "settings", pages.note(
             "The database needs an update first: run  python -m bot.db.migrate", "bad"))
-    settings = shown or await repo.load_settings(guild_id)
+    settings = await repo.load_settings(guild_id)
     body = (pages.note(message, kind) if message else "") + pages.settings_form(
-        settings, request.app[TOKEN])
+        settings, request.app[TOKEN], typed)
     return _page(guilds, guild_id, "settings", body)
 
 
@@ -98,7 +104,7 @@ async def save_settings(request: web.Request) -> web.Response:
     try:
         settings = Settings() if data.get("action") == "reset" else forms.parse(data)
     except ValueError as error:
-        return await _settings_page(request, f"Not saved. {error}", "bad")
+        return await _settings_page(request, f"Not saved. {error}", "bad", typed=data)
     repo = request.app[REPO]
     if await repo.needs_migration():
         return await _settings_page(request)
@@ -112,7 +118,8 @@ async def show_stats(request: web.Request) -> web.Response:
     leaders = await repo.leaderboard(guild_id)
     games = await repo.recent_games(guild_id)
     names = await request.app[DIRECTORY].names(guild_id, [e.user_id for e in leaders])
-    return _page(guilds, guild_id, "stats", pages.stats(leaders, games, names))
+    summary = await repo.summary(guild_id)
+    return _page(guilds, guild_id, "stats", pages.stats(leaders, games, names, summary))
 
 
 async def _channels_page(request: web.Request, message: str = "",
@@ -259,6 +266,7 @@ def create_app(repo: Repository, directory, channels, port: int) -> web.Applicat
     app[TOKEN] = secrets.token_urlsafe(32)
     app[HOSTS] = {f"127.0.0.1:{port}", f"localhost:{port}"}
     app.router.add_get("/", index)
+    app.router.add_get("/static/dashboard.js", script)
     app.router.add_get(r"/g/{guild:\d{1,20}}/settings", show_settings)
     app.router.add_post(r"/g/{guild:\d{1,20}}/settings", save_settings)
     app.router.add_get(r"/g/{guild:\d{1,20}}/stats", show_stats)

@@ -18,7 +18,7 @@ The article leaves several points open. These are my defaults.
 | Mafia count | 5-9 players: 1; 10-15: 2; 16-20: 3 | my rule |
 | Doctor, Detective | one of each up to 15 players, two of each from 16; the rest are Civilians | my rule |
 | Night order | Mafia, Doctor, Detective take turns from night 1, choosing privately with a confirm step | my rule (changed) |
-| Turn length | 40s each (settable); the next starts once everyone in that role confirms. An eliminated role's turn is skipped | my rule |
+| Turn length | 40s each (settable); the next starts once everyone in that role confirms. An eliminated role's turn is still shown and ends after a random delay, so it stays secret | my rule |
 | Mafia kill | the most picked dies, a tie kills nobody (setting: all who vote must agree) | my rule |
 | Doctor | may save themself; no same target two nights running | my rule |
 | Detective | learns the chosen player's role | my rule |

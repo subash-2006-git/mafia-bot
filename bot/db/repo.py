@@ -6,7 +6,7 @@ Commands whose whole point is the database raise DatabaseUnavailable.
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Collection, Mapping
 
@@ -80,6 +80,16 @@ class LeaderboardEntry:
     user_id: int
     wins: int
     games: int
+
+
+@dataclass(frozen=True)
+class StatsSummary:
+    """A server's finished games as a whole."""
+
+    games: int = 0
+    town_wins: int = 0
+    average_players: float = 0.0
+    roles: Mapping[str, tuple[int, int]] = field(default_factory=dict)  # role: (played, won)
 
 
 class Repository:
@@ -296,6 +306,30 @@ class Repository:
         return [LeaderboardEntry(**dict(row)) for row in rows]
 
     # -- dashboard ---------------------------------------------------------
+
+    async def summary(self, guild_id: int) -> StatsSummary:
+        async def operation(conn):
+            totals = await conn.fetchrow(
+                """
+                SELECT count(*) AS games,
+                       count(*) FILTER (WHERE winner = 'town') AS town_wins,
+                       coalesce(avg(players), 0)::float8 AS average_players
+                FROM (SELECT g.id, g.winner, count(p.user_id) AS players
+                      FROM games g LEFT JOIN game_players p ON p.game_id = g.id
+                      WHERE g.guild_id = $1 AND g.status = 'finished'
+                      GROUP BY g.id) AS finished
+                """, guild_id)
+            rows = await conn.fetch(
+                """
+                SELECT p.role, count(*) AS played, count(*) FILTER (WHERE p.won) AS won
+                FROM game_players p JOIN games g ON g.id = p.game_id
+                WHERE g.guild_id = $1 AND g.status = 'finished'
+                GROUP BY p.role
+                """, guild_id)
+            return StatsSummary(**dict(totals),
+                                roles={r["role"]: (r["played"], r["won"]) for r in rows})
+        return await self._run(operation)
+
 
     async def known_guilds(self) -> list[int]:
         rows = await self._run(lambda c: c.fetch(

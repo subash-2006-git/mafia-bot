@@ -7,6 +7,7 @@ from fakes import make_lobby_channel, text_of
 from bot.client import MafiaBot
 from bot.config import Config
 from bot.db.repo import Settings
+from bot.views.role import role_text
 from bot.engine import GameError, NightResult, Phase, Role
 from bot.services import game_runner
 from bot.services.fake_players import fake_actions
@@ -169,7 +170,8 @@ async def test_late_and_wrong_presses_are_refused(bot):
     assert "over" in late.response.edit_message.await_args.kwargs["content"]
 
 
-async def test_dead_roles_are_not_waited_for(bot):
+async def test_dead_roles_still_get_a_turn(bot, monkeypatch):
+    monkeypatch.setattr(game_runner, "DEAD_TURN_SECONDS", (0.05, 0.05))
     lobby = await started(bot, night_seconds=30)
     lobby.game.players[ids(lobby, Role.DOCTOR)[0]].alive = False
     lobby.game.players[ids(lobby, Role.DETECTIVE)[0]].alive = False
@@ -177,10 +179,28 @@ async def test_dead_roles_are_not_waited_for(bot):
     await settle()
     for actor in ids(lobby, Role.MAFIA):
         await confirm(lobby, actor, ids(lobby, Role.CIVILIAN)[0])
-    await asyncio.wait_for(night, 1)  # straight to morning
-    shown = text_of(lobby.channels.channel.send.await_args_list[0])
-    assert "Doctor" not in shown and "Detective" not in shown
+    await asyncio.wait_for(night, 1)  # without waiting the full 30 seconds
+    status = lobby.channels.channel.send.return_value
+    shown = " ".join(map(text_of, status.edit.await_args_list))
+    assert "Doctor is choosing" in shown and "Detective is checking" in shown
 
+
+async def test_detective_keeps_a_record_of_checks(bot):
+    lobby = await started(bot, night_seconds=5)
+    detective, mafia = ids(lobby, Role.DETECTIVE)[0], ids(lobby, Role.MAFIA)[0]
+    assert "Your checks" not in role_text(lobby, detective)
+    lobby.game.night_action(detective, mafia)
+    assert f"Night 1: {lobby.name(mafia)} is" in role_text(lobby, detective)
+    assert "Your checks" not in role_text(lobby, mafia)
+
+
+async def test_night_message_offers_my_role(bot):
+    lobby = await started(bot, night_seconds=5)
+    night = asyncio.create_task(game_runner.play_night(bot, lobby))
+    await settle()
+    pressed = await press(action_button(lobby), "My role", ids(lobby, Role.DOCTOR)[0])
+    assert "You are the Doctor" in pressed.response.send_message.await_args.kwargs["embed"].description
+    night.cancel()
 
 async def test_eliminated_doctor_cannot_save(bot):
     lobby = await started(bot, night_seconds=0)

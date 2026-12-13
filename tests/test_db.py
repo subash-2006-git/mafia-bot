@@ -8,7 +8,8 @@ from dotenv import dotenv_values
 
 from bot.db.migrate import migrate
 from bot.db.pool import create_pool
-from bot.db.repo import LeaderboardEntry, PlayerStats, Repository, Settings
+from bot.db.repo import (LeaderboardEntry, PlayerStats, Repository, Settings,
+                         StatsSummary)
 from bot.engine import MafiaRule, Role, Team, TieRule
 from bot.services.layout import LayoutIds
 
@@ -108,3 +109,16 @@ async def test_cancelled_games_do_not_count(repo):
     assert await repo.cancel_unfinished() == []
     assert await repo.finish_game(game, Team.TOWN, []) is False
     assert await repo.stats(10, 1) == PlayerStats()
+
+
+async def test_summary(repo):
+    assert await repo.summary(10) == StatsSummary()
+    for winner in (Team.TOWN, Team.MAFIA, Team.TOWN):
+        game_id = await repo.record_start(10, 500, 1, ROLES)
+        assert await repo.finish_game(game_id, winner, [1])
+    await repo.cancel_game(await repo.record_start(10, 500, 1, ROLES))
+    summary = await repo.summary(10)
+    assert (summary.games, summary.town_wins, summary.average_players) == (3, 2, 5.0)
+    assert summary.roles == {"mafia": (3, 1), "doctor": (3, 2), "detective": (3, 2),
+                             "civilian": (6, 4)}
+    assert await repo.summary(11) == StatsSummary()

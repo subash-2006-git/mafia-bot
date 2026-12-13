@@ -62,6 +62,8 @@ class Game:
         self.round = 1  # night N is followed by day N
         self.winner: Team | None = None
         self._last_protected: dict[int, int] = {}  # doctor -> who they saved
+        # detective -> (night, target, role) for every check so far
+        self.checks: dict[int, list[tuple[int, int, Role]]] = {}
         self._reset_night()
         self._reset_day()
 
@@ -134,7 +136,9 @@ class Game:
             self._protected[actor_id] = target_id
         else:
             self._investigated.add(actor_id)
-            return self.players[target_id].role
+            found = self.players[target_id].role
+            self.checks.setdefault(actor_id, []).append((self.round, target_id, found))
+            return found
         return None
 
     def resolve_night(self) -> NightResult:
