@@ -32,12 +32,13 @@ No privileged intents are needed.
 Replace `YOUR_APPLICATION_ID`:
 
 ```
-https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&scope=bot+applications.commands&permissions=361049967632
+https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&scope=bot+applications.commands&permissions=361049975824
 ```
 
 That grants: View Channels, Send Messages, Embed Links, Read Message History,
 Manage Channels, Manage Roles, Create Private Threads, Send Messages in Threads
-Manage Threads and Mute Members (only needed for voice games).
+Manage Threads, Manage Messages (to delete what administrators type out of turn)
+and Mute Members (only needed for voice games).
 
 ## Run
 

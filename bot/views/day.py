@@ -11,8 +11,16 @@ def safe_name(lobby, user_id: int) -> str:
 
 
 def vote_status(lobby) -> str:
+    """Who has voted and who hasn't, never for whom."""
     game = lobby.game
-    return f"🗳️ {len(game.ballots)} of {len(game.living())} have voted."
+    living = [p.id for p in game.living()]
+    voted = [lobby.mention(n) for n in living if n in game.ballots]
+    waiting = [lobby.mention(n) for n in living if n not in game.ballots]
+    lines = [f"🗳️ {len(voted)} of {len(living)} have voted."]
+    for label, names in (("✅ Voted", voted), ("⏳ Still to vote", waiting)):
+        if names:
+            lines.append(f"{label}: {', '.join(names)}")
+    return "\n".join(lines)
 
 
 class DayVote(Decision):

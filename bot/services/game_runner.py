@@ -13,6 +13,7 @@ from bot.services.channels import (create_game_channels, missing_permissions,
                                    remove_from_thread, set_speakers)
 from bot.services.lobby import Lobby
 from bot.services.narrator import TURN_LINES, Narration, has_any_clip
+from bot.services.sticky import Sticky
 from bot.services.fake_players import fake_actions, fake_votes
 from bot.views.day import DayVote, safe_name, vote_status
 from bot.services import layout, ping_role
@@ -182,6 +183,7 @@ async def _run_rounds(bot, lobby: Lobby) -> None:
     except Exception:
         log.exception("Game in server %s stopped", lobby.guild_id)
         await bot.voice.release(lobby.guild_id)
+        await unstick(lobby)
         await hush(lobby)
         channel = lobby.channels.channel if lobby.channels else None
         if channel is not None:
@@ -220,6 +222,40 @@ def refreshed(lobby: Lobby, moment: str, title: str, text: str) -> discord.Embed
     return decorate(lobby, embed(moment, title, text, lobby.art, small=True))
 
 
+def may_write(lobby: Lobby, user_id: int) -> bool:
+    """Nobody talks at night, and the dead don't talk by day.
+
+    Channel permissions already stop ordinary players. Administrators ignore
+    those, so what they write anyway gets deleted.
+    """
+    if lobby.game.phase is Phase.ENDED:
+        return True
+    if lobby.game.phase is Phase.NIGHT:
+        return False
+    player = lobby.game.players.get(user_id)
+    return player is None or player.alive
+
+
+def action_buttons(bot, lobby: Lobby, label: str, emoji: str, current) -> ActionView:
+    view = ActionView(label, emoji, current)
+    view.add_item(MyRoleButton(bot, lobby))
+    return view
+
+
+async def stick(lobby: Lobby, render, buttons) -> Sticky:
+    """Send a card that stays at the bottom of the game channel until closed."""
+    lobby.sticky = sticky = Sticky(lobby.channels.channel, render, buttons)
+    await sticky.send()
+    return sticky
+
+
+async def unstick(lobby: Lobby) -> None:
+    """The game stopped early: leave the card where it is."""
+    sticky, lobby.sticky = lobby.sticky, None
+    if sticky is not None:
+        await sticky.stop()
+
+
 async def before_first_night(bot, lobby: Lobby) -> None:
     """Everyone is silent, in chat and voice, while they read their roles."""
     await set_speakers(lobby.channels, lobby.members, chat=(), thread=())
@@ -246,8 +282,6 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
 
     title = f"🌙 {heading(lobby, 'Night')}"
     seconds = lobby.settings.night_seconds
-    button = ActionView("Night action", "🌙", lambda: lobby.turn)
-    button.add_item(MyRoleButton(bot, lobby))
     status = None
     say(lobby, "night")
     for role in TURNS:
@@ -261,8 +295,9 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
         turn = lobby.turn = NightTurn(bot, lobby, role, deadline)
         say(lobby, TURN_LINES[role])  # said for a dead role too, so it gives nothing away
         if status is None:
-            status = await channels.channel.send(
-                **scene(lobby, "night", title, text), view=button)
+            status = await stick(  # title and text are read again each time it moves
+                lobby, lambda: scene(lobby, "night", title, text),
+                lambda: action_buttons(bot, lobby, "Night action", "🌙", lambda: lobby.turn))
         else:
             await status.edit(embed=refreshed(lobby, "night", title, text))
         if game.living(role):
@@ -274,9 +309,9 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
             await asyncio.sleep(random.uniform(min(low, seconds), min(high, seconds)))
         await turn.close()
         lobby.turn = None
-    button.stop()
     if status is not None:  # no turn at all: a peaceful first night with no other roles
-        await status.edit(view=None)
+        lobby.sticky = None
+        await status.close()
 
     result = game.resolve_night()
     if result.killed is not None:
@@ -379,18 +414,17 @@ async def hold_vote(bot, lobby: Lobby, moment: str, title: str, intro: str,
 
     vote = lobby.vote = DayVote(bot, lobby, deadline, show_count)
     fake_votes(lobby)
-    button = ActionView("Vote", "⚖️", lambda: lobby.vote)
-    button.add_item(MyRoleButton(bot, lobby))
     say(lobby, "discussion" if moment == "day" else "revote")
-    status = await channel.send(
-        **scene(lobby, moment, title, f"{header}\n{progress()}"), view=button)
+    status = await stick(
+        lobby, lambda: scene(lobby, moment, title, f"{header}\n{progress()}"),
+        lambda: action_buttons(bot, lobby, "Vote", "⚖️", lambda: lobby.vote))
     if game.all_voted():
         vote.done.set()
     await _wait(vote.done, seconds)
     await vote.close()
     lobby.vote = None
-    button.stop()
-    await status.edit(embed=counted(), view=None)  # the final count, before anyone is removed
+    lobby.sticky = None
+    await status.close(embed=counted())  # the final count, before anyone is removed
 
     ballots, day = dict(game.ballots), game.round  # resolving moves on to the next round
     voters = [p.id for p in game.living()]
@@ -507,6 +541,7 @@ async def teardown(bot, lobby: Lobby) -> None:
     game_id, lobby.game_id = lobby.game_id, None
     channels, lobby.channels = lobby.channels, None
     lobby.turn = lobby.vote = None
+    await unstick(lobby)
     await hush(lobby)
     if lobby.voice_channel_id is not None:
         lobby.voice_channel_id = None

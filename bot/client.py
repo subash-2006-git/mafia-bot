@@ -17,6 +17,7 @@ from bot.services.errors import tell_user
 from bot.services.health import start_health_server
 from bot.services.lobby import LobbyManager
 from bot.services.ping_role import take_all as remove_ping_roles
+from bot.services.game_runner import may_write
 from bot.services.voice import VoiceControl
 
 log = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ class MafiaBot(commands.Bot):
         intents = discord.Intents.none()
         intents.guilds = True
         intents.voice_states = True  # to mute players; not privileged
+        intents.guild_messages = True  # to keep the buttons at the bottom; no content, not privileged
         super().__init__(
             # Slash commands only; a mention prefix needs no message content intent.
             command_prefix=commands.when_mentioned,
@@ -75,6 +77,25 @@ class MafiaBot(commands.Bot):
 
     async def on_voice_state_update(self, member: discord.Member, before, after) -> None:
         await self.voice.member_changed(member.guild.id, member)
+
+    async def on_message(self, message: discord.Message) -> None:
+        """Watch the game channel: remove talk out of turn, and keep the buttons at the bottom."""
+        if message.guild is None or message.flags.ephemeral:
+            return
+        lobby = self.lobbies.get(message.guild.id)
+        if (lobby is None or lobby.channels is None
+                or message.channel.id != lobby.channels.channel.id):
+            return
+        if (not message.author.bot and lobby.game is not None
+                and not may_write(lobby, message.author.id)):
+            try:
+                await message.delete()
+                return
+            except discord.HTTPException as error:
+                log.warning("Could not delete a message sent out of turn (the bot needs "
+                            "Manage Messages): %s", error)
+        if lobby.sticky is not None:
+            lobby.sticky.pushed(message.id)
 
     async def connect_database(self) -> None:
         if not self.config.database_url:

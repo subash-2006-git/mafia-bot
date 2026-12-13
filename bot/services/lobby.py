@@ -34,6 +34,7 @@ class Lobby:
     vote: Any = None  # the day vote in progress
     home: Any = None  # the channel the lobby was in
     narration: Any = None  # the spoken narrator, while it is in a voice channel
+    sticky: Any = None  # the card being kept at the bottom of the game channel
 
     def name(self, user_id: int) -> str:
         """Plain-text name, for menus where mentions don't render."""
