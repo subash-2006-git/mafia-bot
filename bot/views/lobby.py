@@ -1,13 +1,15 @@
 """The lobby message: embed plus Join, Leave and Start buttons."""
 
 import logging
+import time
 
 import discord
 
 from bot.engine import MAX_PLAYERS, MIN_PLAYERS
 from bot.services import ping_role
-from bot.services.game_runner import SetupError, start_game, start_rounds
+from bot.services.game_runner import SetupError, start_game, start_rounds, unstick
 from bot.services.lobby import Lobby, LobbyError
+from bot.services.sticky import Sticky
 from bot.views.common import SafeView
 from bot.views.theme import COLOURS, bar, card, embed
 
@@ -51,8 +53,24 @@ def closed_embed(reason: str) -> discord.Embed:
                          colour=COLOURS["eliminated"])
 
 
+def time_left(lobby: Lobby) -> float:
+    """Chat moving the card must not keep an abandoned lobby open."""
+    return max(30, LOBBY_TIMEOUT - (time.monotonic() - lobby.touched))
+
+
+def follow_chat(bot, lobby: Lobby, channel, view: "LobbyView") -> None:
+    """Keep the lobby card at the bottom of its channel."""
+    def moved(message) -> None:
+        lobby.message = message
+
+    lobby.sticky = Sticky(channel, lambda: lobby_card(lobby),
+                          lambda: LobbyView(bot, lobby, time_left(lobby)), moved)
+    lobby.sticky.adopt(lobby.message, view)
+
+
 async def close_message(lobby: Lobby, reason: str) -> None:
     """Stop the buttons and replace the lobby message."""
+    await unstick(lobby)  # first, so lobby.message is where the card ended up
     if lobby.view is not None:
         lobby.view.stop()
     if lobby.message is None:
@@ -64,14 +82,15 @@ async def close_message(lobby: Lobby, reason: str) -> None:
 
 
 class LobbyView(SafeView):
-    def __init__(self, bot, lobby: Lobby) -> None:
-        super().__init__(timeout=LOBBY_TIMEOUT)
+    def __init__(self, bot, lobby: Lobby, timeout: float = LOBBY_TIMEOUT) -> None:
+        super().__init__(timeout=timeout)
         self.bot = bot
         self.lobby = lobby
         lobby.view = self
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if self.bot.lobbies.is_current(self.lobby):
+            self.lobby.touched, self.timeout = time.monotonic(), LOBBY_TIMEOUT
             return True
         await interaction.response.send_message("This lobby is closed.", ephemeral=True)
         return False
@@ -83,7 +102,7 @@ class LobbyView(SafeView):
         except LobbyError as error:
             await interaction.response.send_message(str(error), ephemeral=True)
             return
-        await interaction.response.edit_message(embed=lobby_embed(self.lobby))
+        await self.redraw(interaction)
         await ping_role.give(self.bot, self.lobby, interaction.user)
 
     @discord.ui.button(label="Leave", emoji="🚪", style=discord.ButtonStyle.secondary)
@@ -96,10 +115,15 @@ class LobbyView(SafeView):
         if not self.lobby.has_people:
             self.bot.lobbies.remove(self.lobby)
             self.stop()
-            await interaction.response.edit_message(
-                embed=closed_embed("Everyone left."), attachments=[], view=None)
+            gone = closed_embed("Everyone left.")
+            await interaction.response.edit_message(embed=gone, attachments=[], view=None)
+            sticky = self.lobby.sticky
+            await unstick(self.lobby)
+            if sticky is not None:
+                await sticky.catch_up(interaction.message.id,
+                                      embed=gone, attachments=[], view=None)
         else:
-            await interaction.response.edit_message(embed=lobby_embed(self.lobby))
+            await self.redraw(interaction)
         await ping_role.take(self.lobby, interaction.user.id)
 
     @discord.ui.button(label="Start", emoji="▶️", style=discord.ButtonStyle.primary)
@@ -110,10 +134,15 @@ class LobbyView(SafeView):
             await interaction.response.send_message(str(error), ephemeral=True)
             return
         await interaction.response.defer()  # setup takes longer than 3 seconds
+        sticky, self.lobby.sticky = self.lobby.sticky, None
+        if sticky is not None:  # the card stays put while the game is set up
+            await sticky.stop(keep_buttons=True)
         try:
             if not await start_game(self.bot, self.lobby, interaction.channel):
                 return  # cancelled during setup
         except SetupError as error:
+            if sticky is not None and self.bot.lobbies.is_current(self.lobby):
+                follow_chat(self.bot, self.lobby, sticky.channel, sticky.view)
             await interaction.followup.send(str(error), ephemeral=True)
             return
         self.stop()
@@ -123,6 +152,15 @@ class LobbyView(SafeView):
             description=f"{player_list(self.lobby)}\n\n"
                         f"👉 Play in {self.lobby.channels.channel.mention}.")
         await interaction.edit_original_response(embed=started, attachments=[], view=None)
+        if sticky is not None:
+            await sticky.catch_up(interaction.message.id,
+                                  embed=started, attachments=[], view=None)
+
+    async def redraw(self, interaction: discord.Interaction) -> None:
+        await interaction.response.edit_message(embed=lobby_embed(self.lobby))
+        if self.lobby.sticky is not None:
+            await self.lobby.sticky.catch_up(interaction.message.id,
+                                             embed=lobby_embed(self.lobby))
 
     async def on_timeout(self) -> None:
         if self.bot.lobbies.is_current(self.lobby) and not self.lobby.started:
@@ -169,6 +207,7 @@ class RematchView(SafeView):
                 "I couldn't post in the lobby channel. Use /mafia create.", ephemeral=True)
             return
         lobby.message = old.home.get_partial_message(sent.id)
+        follow_chat(self.bot, lobby, old.home, view)
         self.stop()
         await interaction.followup.send(
             f"The lobby is open in {old.home.mention}.", ephemeral=True)

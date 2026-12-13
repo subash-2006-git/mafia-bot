@@ -1,3 +1,4 @@
+import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import discord
@@ -26,7 +27,7 @@ def interaction_for(bot, user_id, *, manage_guild=False):
     if not hasattr(bot, "test_channel"):
         bot.test_channel = make_lobby_channel()
     interaction.channel = bot.test_channel
-    interaction.channel.get_partial_message.return_value = AsyncMock()
+    interaction.channel.get_partial_message.return_value = AsyncMock(id=77)
     interaction.original_response.return_value = MagicMock(id=77)
     return interaction
 
@@ -47,6 +48,7 @@ async def run(bot, name, user_id, **kwargs):
 
 async def press(bot, view, label, user_id):
     interaction = interaction_for(bot, user_id)
+    interaction.message.id = 77  # buttons are pressed on the lobby card itself
     button = next(item for item in view.children if item.label == label)
     if await view.interaction_check(interaction):
         await button.callback(interaction)
@@ -201,3 +203,16 @@ async def test_no_permission_for_the_role_does_not_stop_joining(bot):
         side_effect=discord.Forbidden(MagicMock(status=403), "no"))
     await next(b for b in lobby.view.children if b.label == "Join").callback(joiner)
     assert lobby.players == [100, 101] and lobby.pinged.get(101) is None
+
+
+async def test_the_lobby_card_follows_the_chat(bot, monkeypatch):
+    monkeypatch.setattr("bot.services.sticky.SETTLE_SECONDS", 0.01)
+    lobby = await open_lobby(bot)
+    channel, first, first_view = bot.test_channel, lobby.message, lobby.view
+    channel.send = AsyncMock(return_value=MagicMock(id=90, edit=AsyncMock()))
+    lobby.sticky.channel = channel
+    lobby.sticky.pushed(80)
+    await asyncio.sleep(0.05)
+    assert lobby.message.id == 90 and lobby.view is not first_view
+    first.delete.assert_awaited_once()
+    assert first_view.is_finished() and not lobby.view.is_finished()

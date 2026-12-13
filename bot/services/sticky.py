@@ -13,10 +13,12 @@ SETTLE_SECONDS = 4  # let a burst of chat pass; also the fastest the card can mo
 
 class Sticky:
     def __init__(self, channel, render: Callable[[], dict],
-                 buttons: Callable[[], discord.ui.View]) -> None:
+                 buttons: Callable[[], discord.ui.View],
+                 moved: Callable[[discord.Message], None] = lambda message: None) -> None:
         self.channel = channel
         self.render = render  # a fresh card each time: its picture can only be sent once
         self.buttons = buttons  # fresh too, so the old message's view can be dropped
+        self.moved = moved  # told where the card is now
         self.message = None
         self.view = None
         self._latest = 0  # ID of the newest message seen in the channel
@@ -29,6 +31,10 @@ class Sticky:
             await self._post()
         if self._latest:  # someone wrote while it was being sent
             self.pushed(self._latest)
+
+    def adopt(self, message, view: discord.ui.View) -> None:
+        """Follow a card that has already been sent."""
+        self.message, self.view = message, view
 
     async def _post(self) -> None:
         view = self.buttons()
@@ -57,6 +63,7 @@ class Sticky:
                 except discord.HTTPException as error:
                     log.warning("Could not move the game card: %s", error)
                     return  # try again on the next message
+                self.moved(self.message)
                 old_view.stop()
                 try:
                     await old.delete()
@@ -67,12 +74,18 @@ class Sticky:
         async with self._lock:
             await self.message.edit(**changes)
 
-    async def stop(self) -> None:
-        """Stop following the chat and stop listening to the buttons."""
+    async def catch_up(self, seen_id: int, **changes) -> None:
+        """A button on message `seen_id` changed the card: repeat that if it has moved."""
+        async with self._lock:
+            if self.message.id != seen_id:
+                await self.message.edit(**changes)
+
+    async def stop(self, *, keep_buttons: bool = False) -> None:
+        """Stop following the chat and, unless asked not to, listening to the buttons."""
         self._closed.set()
         if self._task is not None:
             await self._task
-        if self.view is not None:
+        if self.view is not None and not keep_buttons:
             self.view.stop()
 
     async def close(self, **changes) -> None:

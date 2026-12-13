@@ -58,3 +58,17 @@ async def test_closing_stops_it_and_removes_the_buttons():
     await asyncio.sleep(0.05)
     assert len(sent) == 1
     sent[0].edit.assert_awaited_once_with(view=None)
+
+
+async def test_an_adopted_card_reports_where_it_moved():
+    card, sent = make()
+    seen, first = [], AsyncMock()
+    first.id = 5
+    card.moved = seen.append
+    card.adopt(first, MagicMock())
+    card.pushed(7)
+    await asyncio.sleep(0.05)
+    assert seen == sent and len(sent) == 1
+    first.delete.assert_awaited_once()
+    await card.catch_up(5, content="new")  # pressed on the card before it moved
+    sent[0].edit.assert_awaited_once_with(content="new")

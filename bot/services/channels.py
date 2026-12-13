@@ -17,6 +17,7 @@ REQUIRED_PERMISSIONS = (
 SPEECH = ("send_messages", "send_messages_in_threads", "create_public_threads",
           "create_private_threads", "add_reactions")
 THREAD_ARCHIVE_MINUTES = 1440
+SLOWMODE_SECONDS = 15  # between one player's messages in the game channel
 
 
 @dataclass
@@ -76,6 +77,7 @@ async def create_game_channels(lobby_channel: discord.TextChannel,
     overwrites = build_overwrites(lobby_channel, players)
     channel = await lobby_channel.guild.create_text_channel(
         name, category=category or lobby_channel.category, overwrites=overwrites,
+        slowmode_delay=SLOWMODE_SECONDS,
         reason="Mafia game started")
     try:
         thread = await channel.create_thread(

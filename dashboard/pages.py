@@ -237,7 +237,7 @@ def settings_form(settings: Settings, token: str, typed=None) -> str:
         + _select("announce_saves", "When the Doctor saves", SAVE_TEXT,
                   choice("announce_saves", SAVE_TEXT, settings.announce_saves))
         + "</div>"
-        + _check("reveal_roles", "Reveal roles", "Show everyone a dead player's role.",
+        + _check("reveal_roles", "Reveal roles", "Show everyone a dead player's role. A caught Mafia is always announced.",
                  ticked("reveal_roles", settings.reveal_roles))
         + _check("voice", "Voice muting", "Mute players when the host is in a voice channel.",
                  ticked("voice", settings.voice))

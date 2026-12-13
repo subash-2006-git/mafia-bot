@@ -1,6 +1,7 @@
 """Lobbies and which server has a game. No Discord calls here."""
 
 import asyncio
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -34,7 +35,8 @@ class Lobby:
     vote: Any = None  # the day vote in progress
     home: Any = None  # the channel the lobby was in
     narration: Any = None  # the spoken narrator, while it is in a voice channel
-    sticky: Any = None  # the card being kept at the bottom of the game channel
+    sticky: Any = None  # the card being kept at the bottom of its channel
+    touched: float = field(default_factory=time.monotonic)  # last lobby button press
 
     def name(self, user_id: int) -> str:
         """Plain-text name, for menus where mentions don't render."""

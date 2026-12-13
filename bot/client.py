@@ -79,14 +79,14 @@ class MafiaBot(commands.Bot):
         await self.voice.member_changed(member.guild.id, member)
 
     async def on_message(self, message: discord.Message) -> None:
-        """Watch the game channel: remove talk out of turn, and keep the buttons at the bottom."""
+        """Remove talk out of turn, and keep the card with the buttons at the bottom."""
         if message.guild is None or message.flags.ephemeral:
             return
         lobby = self.lobbies.get(message.guild.id)
-        if (lobby is None or lobby.channels is None
-                or message.channel.id != lobby.channels.channel.id):
+        if lobby is None:
             return
-        if (not message.author.bot and lobby.game is not None
+        if (lobby.channels is not None and message.channel.id == lobby.channels.channel.id
+                and not message.author.bot and lobby.game is not None
                 and not may_write(lobby, message.author.id)):
             try:
                 await message.delete()
@@ -94,7 +94,7 @@ class MafiaBot(commands.Bot):
             except discord.HTTPException as error:
                 log.warning("Could not delete a message sent out of turn (the bot needs "
                             "Manage Messages): %s", error)
-        if lobby.sticky is not None:
+        if lobby.sticky is not None and message.channel.id == lobby.sticky.channel.id:
             lobby.sticky.pushed(message.id)
 
     async def connect_database(self) -> None:

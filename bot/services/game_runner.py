@@ -94,6 +94,7 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
             **ping_players(lobby), **intro_card(lobby), view=RoleView(bot, lobby))
         if voice_note:
             await lobby.channels.channel.send(embed=embed("info", "🎙️ Voice", voice_note))
+        await warn_if_admins_can_talk(lobby)
         await start_narrator(bot, lobby, lobby_channel.guild)
     if not bot.lobbies.is_current(lobby):
         await teardown(bot, lobby)
@@ -108,6 +109,18 @@ def ping_players(lobby: Lobby) -> dict:
         return {}
     return {"content": " ".join(r.mention for r in roles) + " 👇 Check your role here.",
             "allowed_mentions": discord.AllowedMentions(roles=list(roles))}
+
+
+async def warn_if_admins_can_talk(lobby: Lobby) -> None:
+    """Say so in the channel: otherwise the night just looks broken to an administrator."""
+    channel = lobby.channels.channel
+    admins = any(getattr(getattr(m, "guild_permissions", None), "administrator", False)
+                 for m in lobby.members.values())
+    if admins and not channel.permissions_for(channel.guild.me).manage_messages:
+        await channel.send(embed=embed(
+            "info", "⚠️ Night silence",
+            "Server admins can still type at night. Give my role **Manage Messages** "
+            "and I'll delete what they send."))
 
 
 def choose_voice(lobby: Lobby, guild: discord.Guild) -> tuple[int | None, str | None]:
@@ -478,9 +491,12 @@ async def bury(bot, lobby: Lobby, user_id: int) -> None:
 
 
 def revealed_role(lobby: Lobby, user_id: int) -> str:
+    """A caught Mafioso is always announced; other roles only if the server reveals them."""
+    role = lobby.game.players[user_id].role
+    if role is Role.MAFIA:
+        return f" They were {ROLE_EMOJI[role]} **Mafia**!"
     if not lobby.settings.reveal_roles:
         return ""
-    role = lobby.game.players[user_id].role
     return f" They were {ROLE_EMOJI[role]} **{role.value}**."
 
 

@@ -7,7 +7,7 @@ from fakes import Target, hidden, make_lobby_channel
 from bot.client import MafiaBot
 from bot.config import Config
 from bot.engine import Role
-from bot.services.channels import build_overwrites, missing_permissions
+from bot.services.channels import create_game_channels, build_overwrites, missing_permissions
 from bot.services.game_runner import SetupError, start_game, teardown
 from bot.views.role import RoleView, role_text
 
@@ -54,6 +54,12 @@ async def test_start_creates_channel_and_thread(bot):
     assert lobby.game_id == 7
     game_channel.send.assert_awaited_once()
     assert game_channel.send.await_args.kwargs["view"] is not None  # "My role"
+
+
+async def test_game_channel_has_slow_mode(bot):
+    channel = make_lobby_channel()
+    await create_game_channels(channel, [], [])
+    assert channel.guild.create_text_channel.await_args.kwargs["slowmode_delay"] == 15
 
 
 async def test_overwrites_keep_visibility_and_stay_within_bot_permissions():
