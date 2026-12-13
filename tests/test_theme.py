@@ -47,3 +47,8 @@ def test_default_artwork_is_complete():
 def test_progress_bar():
     assert theme.bar(0, 4, 4) == "▱▱▱▱" and theme.bar(2, 4, 4) == "▰▰▱▱"
 
+
+def test_a_small_picture_is_a_thumbnail(artwork):
+    (artwork / "night.gif").write_bytes(b"GIF89a")
+    card = theme.embed("night", "Night", small=True)
+    assert card.thumbnail.url == "attachment://night.gif" and card.image.url is None

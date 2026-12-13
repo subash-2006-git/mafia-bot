@@ -111,7 +111,7 @@ async def test_turns_go_mafia_doctor_detective(bot):
     assert "is the **Mafia**" in answer.response.edit_message.await_args.kwargs["content"]
 
     assert (await asyncio.wait_for(night, 2)).killed == victim
-    assert f"The Mafia killed <@{victim}>" in morning(lobby)
+    assert f"<@{victim}>" in morning(lobby) and "Morning 1 · 6 alive" in morning(lobby)
     assert speakers(lobby) == set(PEOPLE) - {victim}
     assert lobby.turn is None
 

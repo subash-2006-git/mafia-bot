@@ -65,19 +65,23 @@ def _picture(moment: str, art: Art | None):
 
 
 def embed(moment: str, title: str, description: str | None = None,
-          art: Art | None = None) -> discord.Embed:
-    """A coloured card. Use this alone when editing a message that already has the art."""
+          art: Art | None = None, small: bool = False) -> discord.Embed:
+    """A coloured card. Use this alone when editing a message that already has the art.
+
+    `small` shows the picture as a thumbnail, for the cards that repeat every round.
+    """
     result = discord.Embed(title=title, description=description, colour=COLOURS[moment])
     picture = _picture(moment, art)
     if picture is not None:
-        result.set_image(url=f"attachment://{picture[0]}")
+        show = result.set_thumbnail if small else result.set_image
+        show(url=f"attachment://{picture[0]}")
     return result
 
 
 def card(moment: str, title: str, description: str | None = None,
-         art: Art | None = None) -> dict:
+         art: Art | None = None, small: bool = False) -> dict:
     """Keyword arguments for sending a new card, with its picture if there is one."""
-    message = {"embed": embed(moment, title, description, art)}
+    message = {"embed": embed(moment, title, description, art, small)}
     picture = _picture(moment, art)
     if picture is not None:
         name, source = picture

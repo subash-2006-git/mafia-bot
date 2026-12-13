@@ -100,7 +100,7 @@ async def test_voting_is_open_as_soon_as_the_day_starts(bot):
 
     assert not lobby.game.players[101].alive
     assert lobby.channels.overwrites[lobby.members[101]].send_messages is False
-    assert "was eliminated. They were" in sent(lobby) and "→" in sent(lobby)
+    assert "was eliminated. They were" in sent(lobby) and "←" in sent(lobby)
     assert lobby.vote is None
 
 
@@ -178,3 +178,35 @@ async def test_full_game_with_test_players_finishes(bot, run):
     await asyncio.wait_for(lobby.task, 5)
     assert game.winner is not None
     bot.repo.finish_game.assert_awaited_once()
+
+
+async def test_votes_are_grouped_by_who_got_them(bot):
+    lobby = await started(bot)
+    name = lobby.name
+    ballots = {100: None, 101: 103, 102: 103, 103: 101}
+    tally = game_runner.vote_tally(lobby, ballots, [100, 101, 102, 103, 104])
+    first, second, skipped, silent = tally.split("\n")
+    assert first.endswith(f"**2** {name(103)} ← {name(101)}, {name(102)}")
+    assert second.endswith(f"**1** {name(101)} ← {name(103)}")
+    assert skipped.endswith(f"**1** Skip ← {name(100)}")
+    assert silent == f"Didn't vote: {name(104)}"
+    assert game_runner.vote_tally(lobby, {}, [100]) == "Nobody voted."
+
+
+async def test_recap_lists_each_night_and_day(bot):
+    lobby = await started(bot)
+    game = lobby.game
+    victim, doctor = (game.living(Role.CIVILIAN)[0].id, game.living(Role.DOCTOR)[0].id)
+    for mafioso in game.living(Role.MAFIA):
+        game.night_action(mafioso.id, victim)
+    game.resolve_night()
+    game.start_vote()
+    game.resolve_vote()
+    for mafioso in game.living(Role.MAFIA):
+        game.night_action(mafioso.id, doctor)
+    game.night_action(doctor, doctor)
+    game.resolve_night()
+    assert game_runner.recap(lobby).split("\n") == [
+        f"**Night 1** · The Mafia killed {lobby.mention(victim)}.",
+        "**Day 1** · Nobody was voted out.",
+        f"**Night 2** · The Doctor saved {lobby.mention(doctor)}."]

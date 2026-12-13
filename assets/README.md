@@ -23,4 +23,5 @@ is needed. Only add files you are allowed to use.
 | `detective` | private "My role" card | magnifying glass |
 | `civilian` | private "My role" card | villager with a lantern |
 
-Wide images (about 800 x 450) look best.
+Wide images (about 800 x 450) look best for the lobby, role cards and endings. The night,
+morning, day, vote and elimination pictures show as small thumbnails, so keep those simple.

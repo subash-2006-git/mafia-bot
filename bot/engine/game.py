@@ -64,6 +64,8 @@ class Game:
         self._last_protected: dict[int, int] = {}  # doctor -> who they saved
         # detective -> (night, target, role) for every check so far
         self.checks: dict[int, list[tuple[int, int, Role]]] = {}
+        # (round, result) of every night and day, for the recap
+        self.history: list[tuple[int, NightResult | VoteResult]] = []
         self._reset_night()
         self._reset_day()
 
@@ -152,6 +154,7 @@ class Game:
                 self.players[target].alive = False
                 result = NightResult(killed=target)
         self._last_protected = dict(self._protected)
+        self.history.append((self.round, result))
         self._reset_night()
         if not self._check_win():
             self._reset_day()
@@ -190,6 +193,7 @@ class Game:
                 return VoteResult(revote=True)
         else:
             self.players[eliminated].alive = False
+        self.history.append((self.round, VoteResult(eliminated=eliminated)))
         if not self._check_win():
             self._next_night()
         return VoteResult(eliminated=eliminated)
