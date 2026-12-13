@@ -72,3 +72,12 @@ async def test_an_adopted_card_reports_where_it_moved():
     first.delete.assert_awaited_once()
     await card.catch_up(5, content="new")  # pressed on the card before it moved
     sent[0].edit.assert_awaited_once_with(content="new")
+
+
+async def test_a_card_that_should_not_follow_stays_put():
+    card, sent = make()
+    card.follow = False
+    await card.send()
+    card.pushed(11)
+    await asyncio.sleep(0.05)
+    assert len(sent) == 1

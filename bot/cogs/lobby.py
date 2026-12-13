@@ -54,7 +54,9 @@ async def create(interaction: discord.Interaction) -> None:
     # A plain channel message: the interaction's own token expires after 15 minutes.
     sent = await interaction.original_response()
     lobby.message = interaction.channel.get_partial_message(sent.id)
-    follow_chat(bot, lobby, interaction.channel, view)
+    lobby.sticky_card = (await bot.repo.get_settings(lobby.guild_id)).sticky_cards
+    if bot.lobbies.is_current(lobby) and not lobby.started:  # reading that takes a moment
+        follow_chat(bot, lobby, interaction.channel, view)
     await ping_role.give(bot, lobby, interaction.user)  # the host joins too
 
 

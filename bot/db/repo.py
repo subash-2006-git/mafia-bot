@@ -46,6 +46,8 @@ class Settings:
     anonymous_votes: bool = False
     first_night_kill: bool = True
     narrator: bool = True  # speak in the host's voice channel
+    slowmode_seconds: int = 15  # in the game channel; 0 is off
+    sticky_cards: bool = True  # keep cards with buttons at the bottom
 
     def rules(self) -> Rules:
         return Rules(self.mafia_rule, self.tie_rule, self.reveal_roles, self.role_bands,
@@ -144,7 +146,9 @@ class Repository:
                         row.get("doctor_repeat_save", False),
                         row.get("anonymous_votes", False),
                         row.get("first_night_kill", True),
-                        row.get("narrator", True))
+                        row.get("narrator", True),
+                        row.get("slowmode_seconds", 15),
+                        row.get("sticky_cards", True))
 
     async def save_settings(self, guild_id: int, settings: Settings) -> None:
         await self._run(lambda c: c.execute(
@@ -153,9 +157,9 @@ class Repository:
                 night_seconds, tie_rule, mafia_vote_rule, reveal_roles, voice,
                 first_night_seconds, extra_player_seconds, role_bands, announce_saves,
                 doctor_self_save, doctor_repeat_save, anonymous_votes, first_night_kill,
-                narrator)
+                narrator, slowmode_seconds, sticky_cards)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14,
-                $15, $16, $17)
+                $15, $16, $17, $18, $19)
             ON CONFLICT (guild_id) DO UPDATE SET
                 discussion_seconds = EXCLUDED.discussion_seconds,
                 vote_seconds = EXCLUDED.vote_seconds,
@@ -173,6 +177,8 @@ class Repository:
                 anonymous_votes = EXCLUDED.anonymous_votes,
                 first_night_kill = EXCLUDED.first_night_kill,
                 narrator = EXCLUDED.narrator,
+                slowmode_seconds = EXCLUDED.slowmode_seconds,
+                sticky_cards = EXCLUDED.sticky_cards,
                 updated_at = now()
             """,
             guild_id, settings.discussion_seconds, settings.vote_seconds,
@@ -182,7 +188,7 @@ class Repository:
             None if settings.role_bands is None else json.dumps(settings.role_bands),
             settings.announce_saves.value, settings.doctor_self_save,
             settings.doctor_repeat_save, settings.anonymous_votes, settings.first_night_kill,
-            settings.narrator))
+            settings.narrator, settings.slowmode_seconds, settings.sticky_cards))
 
     # -- channels ----------------------------------------------------------
 
@@ -410,7 +416,7 @@ class Repository:
         found = await self._run(lambda c: c.fetchval(
             "SELECT to_regclass('guild_settings') IS NOT NULL AND EXISTS ("
             "SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('guild_settings') "
-            "AND attname = 'first_night_kill' AND NOT attisdropped) "
+            "AND attname = 'sticky_cards' AND NOT attisdropped) "
             "AND to_regclass('guild_layout') IS NOT NULL "
             "AND to_regclass('guild_art') IS NOT NULL "
             "AND to_regclass('guild_voice') IS NOT NULL"))

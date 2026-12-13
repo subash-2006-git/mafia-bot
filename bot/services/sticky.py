@@ -14,11 +14,13 @@ SETTLE_SECONDS = 4  # let a burst of chat pass; also the fastest the card can mo
 class Sticky:
     def __init__(self, channel, render: Callable[[], dict],
                  buttons: Callable[[], discord.ui.View],
-                 moved: Callable[[discord.Message], None] = lambda message: None) -> None:
+                 moved: Callable[[discord.Message], None] = lambda message: None,
+                 follow: bool = True) -> None:
         self.channel = channel
         self.render = render  # a fresh card each time: its picture can only be sent once
         self.buttons = buttons  # fresh too, so the old message's view can be dropped
         self.moved = moved  # told where the card is now
+        self.follow = follow  # False: the card stays where it was sent
         self.message = None
         self.view = None
         self._latest = 0  # ID of the newest message seen in the channel
@@ -44,7 +46,7 @@ class Sticky:
     def pushed(self, message_id: int) -> None:
         """A message appeared in the channel. It may be the card itself."""
         self._latest = max(self._latest, message_id)
-        if self.message is None or self._closed.is_set():
+        if not self.follow or self.message is None or self._closed.is_set():
             return
         if self._latest > self.message.id and (self._task is None or self._task.done()):
             self._task = asyncio.create_task(self._follow())

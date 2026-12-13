@@ -38,7 +38,7 @@ async def repo():
                                            "004_dashboard.sql", "005_layout.sql",
                                            "006_artwork.sql",
                                            "007_rules.sql",
-                                           "008_voice.sql"]
+                                           "008_voice.sql", "009_chat.sql"]
             assert await migrate(pool) == []
             yield Repository(pool)
         finally:
@@ -129,7 +129,7 @@ async def test_summary(repo):
 async def test_optional_rules(repo):
     custom = Settings(announce_saves=SaveNotice.SILENT, doctor_self_save=False,
                       doctor_repeat_save=True, anonymous_votes=True, first_night_kill=False,
-                      narrator=False)
+                      narrator=False, slowmode_seconds=0, sticky_cards=False)
     await repo.save_settings(10, custom)
     assert await repo.get_settings(10) == custom
 

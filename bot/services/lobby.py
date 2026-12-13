@@ -33,9 +33,9 @@ class Lobby:
     task: asyncio.Task | None = None  # runs the rounds
     turn: Any = None  # the night turn in progress
     vote: Any = None  # the day vote in progress
-    home: Any = None  # the channel the lobby was in
     narration: Any = None  # the spoken narrator, while it is in a voice channel
     sticky: Any = None  # the card being kept at the bottom of its channel
+    sticky_card: bool = True  # whether the server wants the lobby card to follow the chat
     touched: float = field(default_factory=time.monotonic)  # last lobby button press
 
     def name(self, user_id: int) -> str:

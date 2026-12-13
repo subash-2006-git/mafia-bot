@@ -1,12 +1,9 @@
-"""The optional rules, and the rematch button."""
+"""The optional rules."""
 
-from unittest.mock import AsyncMock, MagicMock
-
-from test_day import PEOPLE, bot, interaction, press, started  # noqa: F401 (fixture)
+from test_day import bot, started  # noqa: F401 (fixture)
 
 from bot.engine import NightResult, Role, SaveNotice
-from bot.services import game_runner, ping_role
-from bot.views.lobby import RematchView
+from bot.services import game_runner
 from bot.views.role import role_text
 
 
@@ -60,27 +57,3 @@ async def test_anonymous_votes_show_totals_only(bot):
     tally = game_runner.vote_tally(lobby, {101: 103, 102: 103}, [101, 102, 104])
     assert "**2** " + lobby.name(103) in tally and "←" not in tally
     assert lobby.name(101) not in tally and "Didn't vote: 1" in tally
-
-
-async def test_rematch_reopens_with_the_same_players(bot, monkeypatch):
-    give = AsyncMock()  # the stand-in members have no server to hold the ping role
-    monkeypatch.setattr(ping_role, "give", give)
-    old = await started(bot)
-    bot.lobbies.remove(old)
-    old.home = MagicMock(id=50, mention="<#50>")
-    old.home.send = AsyncMock(return_value=MagicMock(id=900))
-    view = RematchView(bot, old, 60)
-
-    stranger = await press(view, "Rematch", 555)
-    assert "Only players" in stranger.response.send_message.await_args.args[0]
-    assert bot.lobbies.get(1) is None
-
-    await press(view, "Rematch", PEOPLE[1])
-    lobby = bot.lobbies.get(1)
-    assert lobby.players == old.players and lobby.fakes == old.fakes
-    assert lobby.host_id == PEOPLE[1] and not lobby.started
-    assert "Rematch" in old.home.send.await_args.kwargs["content"]
-    assert give.await_count == len(PEOPLE)  # every real player, no test players
-
-    again = await press(view, "Rematch", PEOPLE[2])
-    assert "already has" in again.response.send_message.await_args.args[0]

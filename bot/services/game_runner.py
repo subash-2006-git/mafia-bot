@@ -75,7 +75,6 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
         return False
 
     lobby.settings, lobby.members = settings, members
-    lobby.home = lobby_channel  # where a rematch lobby would open
     lobby.art = await bot.repo.get_art(lobby.guild_id)
     lobby.voice_channel_id, voice_note = choose_voice(lobby, lobby_channel.guild)
     lobby.game = Game(lobby.players, settings.rules())
@@ -84,7 +83,8 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
     places = layout.find(existing, await bot.repo.get_layout(lobby.guild_id))
     lobby.channels = await create_game_channels(
         lobby_channel, members.values(), mafia,
-        category=places.play, name=layout.next_game_name(existing))
+        category=places.play, name=layout.next_game_name(existing),
+        slowmode=settings.slowmode_seconds)
     if bot.lobbies.is_current(lobby) and not lobby.fakes:  # test games aren't recorded
         lobby.game_id = await bot.repo.record_start(
             lobby.guild_id, lobby.channels.channel.id, lobby.host_id,
@@ -257,7 +257,8 @@ def action_buttons(bot, lobby: Lobby, label: str, emoji: str, current) -> Action
 
 async def stick(lobby: Lobby, render, buttons) -> Sticky:
     """Send a card that stays at the bottom of the game channel until closed."""
-    lobby.sticky = sticky = Sticky(lobby.channels.channel, render, buttons)
+    lobby.sticky = sticky = Sticky(lobby.channels.channel, render, buttons,
+                                   follow=lobby.settings.sticky_cards)
     await sticky.send()
     return sticky
 
@@ -542,11 +543,10 @@ async def finish_game(bot, lobby: Lobby) -> None:
     winners = [lobby.mention(p.id) for p in game.players.values() if p.role.team is game.winner]
     ending["embed"].add_field(name="🏆 Winners", value=" ".join(winners), inline=False)
     ending["embed"].set_footer(text=f"Game over after {game.round} round(s)")
-    from bot.views.lobby import RematchView  # imported late: that module imports this one
     say(lobby, moment)
     if lobby.narration is not None:
         lobby.narration.finish()  # says who won, then leaves
-    await channels.channel.send(**ending, view=RematchView(bot, lobby, HIDE_AFTER_SECONDS))
+    await channels.channel.send(**ending)
 
 
 async def teardown(bot, lobby: Lobby) -> None:

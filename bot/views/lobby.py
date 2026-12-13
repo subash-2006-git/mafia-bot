@@ -60,6 +60,9 @@ def time_left(lobby: Lobby) -> float:
 
 def follow_chat(bot, lobby: Lobby, channel, view: "LobbyView") -> None:
     """Keep the lobby card at the bottom of its channel."""
+    if not lobby.sticky_card:
+        return
+
     def moved(message) -> None:
         lobby.message = message
 
@@ -167,54 +170,3 @@ class LobbyView(SafeView):
             self.bot.lobbies.remove(self.lobby)
             await close_message(self.lobby, "Closed after 15 minutes without activity.")
             await ping_role.take_all(self.lobby)
-
-
-class RematchView(SafeView):
-    """On the winner card: a new lobby with the same players."""
-
-    def __init__(self, bot, finished: Lobby, timeout: float) -> None:
-        super().__init__(timeout=timeout)
-        self.bot = bot
-        self.finished = finished
-
-    @discord.ui.button(label="Rematch", emoji="🔁", style=discord.ButtonStyle.primary)
-    async def rematch(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        old, user_id = self.finished, interaction.user.id
-        if user_id not in old.players:
-            await interaction.response.send_message(
-                "Only players from that game can start a rematch.", ephemeral=True)
-            return
-        try:
-            lobby = self.bot.lobbies.create(old.guild_id, old.home.id, user_id)
-        except LobbyError as error:
-            await interaction.response.send_message(str(error), ephemeral=True)
-            return
-        lobby.players, lobby.fakes = list(old.players), set(old.fakes)
-        await interaction.response.defer(ephemeral=True)
-        lobby.art = await self.bot.repo.get_art(lobby.guild_id)
-        view = LobbyView(self.bot, lobby)
-        people = [lobby.mention(p) for p in lobby.players if p not in lobby.fakes]
-        try:
-            sent = await old.home.send(
-                content=f"🔁 Rematch! {' '.join(people)}",
-                allowed_mentions=discord.AllowedMentions(users=True),
-                **lobby_card(lobby), view=view)
-        except discord.HTTPException as error:
-            log.warning("Could not open a rematch lobby: %s", error)
-            view.stop()
-            self.bot.lobbies.remove(lobby)
-            await interaction.followup.send(
-                "I couldn't post in the lobby channel. Use /mafia create.", ephemeral=True)
-            return
-        lobby.message = old.home.get_partial_message(sent.id)
-        follow_chat(self.bot, lobby, old.home, view)
-        self.stop()
-        await interaction.followup.send(
-            f"The lobby is open in {old.home.mention}.", ephemeral=True)
-        for member_id, member in old.members.items():
-            if member_id in lobby.players:
-                await ping_role.give(self.bot, lobby, member)
-        try:
-            await interaction.message.edit(view=None)
-        except discord.HTTPException as error:
-            log.warning("Could not remove the Rematch button: %s", error)

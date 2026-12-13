@@ -30,7 +30,8 @@ def form(**changes):
     data = {"first_night_seconds": "15", "night_seconds": "40", "discussion_seconds": "90",
             "extra_player_seconds": "15", "vote_seconds": "60", "tie_rule": "none",
             "mafia_rule": "majority", "voice": "on", "announce_saves": "named",
-            "doctor_self_save": "on", "first_night_kill": "on", "narrator": "on", "action": "save"}
+            "doctor_self_save": "on", "first_night_kill": "on", "narrator": "on", "action": "save",
+            "slowmode_seconds": "15", "sticky_cards": "on"}
     for row, counts in enumerate(((1, 1, 1), (2, 1, 1), (3, 2, 2))):
         data |= {f"role_{row}_{column}": str(n) for column, n in enumerate(counts)}
     return data | changes
@@ -283,3 +284,10 @@ async def test_voice_upload(site, tmp_path, monkeypatch):
     await client.post(url, headers=HOST,
                       data={"token": token, "moment": "night", "action": "reset"})
     repo.delete_voice.assert_awaited_once_with(5, "night")
+
+
+def test_chat_settings_are_read_and_limited():
+    saved = parse(form(slowmode_seconds="0", sticky_cards="on"))
+    assert (saved.slowmode_seconds, saved.sticky_cards) == (0, True)
+    with pytest.raises(ValueError, match="Slow mode"):
+        parse(form(slowmode_seconds="121"))

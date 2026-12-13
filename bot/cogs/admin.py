@@ -48,6 +48,9 @@ def settings_embed(settings: Settings, title: str) -> discord.Embed:
         f"🕶️ **Anonymous votes:** {'yes' if settings.anonymous_votes else 'no'}",
         f"🕊️ **Kill on the first night:** {'yes' if settings.first_night_kill else 'no'}",
         f"🔈 **Spoken narrator:** {'on' if settings.narrator else 'off'}",
+        f"🐢 **Slow mode:** "
+        f"{f'{settings.slowmode_seconds}s' if settings.slowmode_seconds else 'off'}",
+        f"📌 **Sticky cards:** {'on' if settings.sticky_cards else 'off'}",
         f"🎭 **Roles:** {role_table(settings)}")))
 
 

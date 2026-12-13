@@ -254,6 +254,13 @@ def settings_form(settings: Settings, token: str, typed=None) -> str:
                        "Show totals, not who voted for whom."),
                       ("first_night_kill", "Kill on the first night",
                        "Untick so everyone reaches the first discussion.")))
+        + '</section><section><h2>💬 Chat</h2><div class="grid">'
+        '<label>Slow mode<small>Seconds between messages, 0 for off (up to 120)</small>'
+        '<input type="number" name="slowmode_seconds" min="0" max="120" required '
+        f'value="{escape(number("slowmode_seconds", settings.slowmode_seconds))}"></label></div>'
+        + _check("sticky_cards", "Sticky cards",
+                 "Keep the lobby, night and vote cards at the bottom when people chat.",
+                 ticked("sticky_cards", settings.sticky_cards))
         + '</section><div class="actions"><span data-status>Changes apply from the next game.</span>'
         '<button name="action" value="save">Save changes</button>'
         '<button class="plain" name="action" value="reset" formnovalidate>'
