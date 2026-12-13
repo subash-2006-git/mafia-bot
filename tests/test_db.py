@@ -10,7 +10,7 @@ from bot.db.migrate import migrate
 from bot.db.pool import create_pool
 from bot.db.repo import (LeaderboardEntry, PlayerStats, Repository, Settings,
                          StatsSummary)
-from bot.engine import MafiaRule, Role, Team, TieRule
+from bot.engine import MafiaRule, Role, SaveNotice, Team, TieRule
 from bot.services.layout import LayoutIds
 
 ENV = dotenv_values(Path(__file__).resolve().parent.parent / ".env")
@@ -36,7 +36,9 @@ async def repo():
             assert await pool.fetchval("SELECT current_schema()") == schema
             assert await migrate(pool) == ["001_init.sql", "002_voice.sql", "003_turn_time.sql",
                                            "004_dashboard.sql", "005_layout.sql",
-                                           "006_artwork.sql"]
+                                           "006_artwork.sql",
+                                           "007_rules.sql",
+                                           "008_voice.sql"]
             assert await migrate(pool) == []
             yield Repository(pool)
         finally:
@@ -122,3 +124,20 @@ async def test_summary(repo):
     assert summary.roles == {"mafia": (3, 1), "doctor": (3, 2), "detective": (3, 2),
                              "civilian": (6, 4)}
     assert await repo.summary(11) == StatsSummary()
+
+
+async def test_optional_rules(repo):
+    custom = Settings(announce_saves=SaveNotice.SILENT, doctor_self_save=False,
+                      doctor_repeat_save=True, anonymous_votes=True, first_night_kill=False,
+                      narrator=False)
+    await repo.save_settings(10, custom)
+    assert await repo.get_settings(10) == custom
+
+
+async def test_voice_clips(repo):
+    await repo.save_voice(10, "night", "night.mp3", b"ID3one")
+    await repo.save_voice(10, "night", "night.wav", b"two")
+    assert await repo.load_voice(10) == {"night": ("night.wav", b"two")}
+    assert await repo.voice_moments(10) == {"night"} and await repo.voice_moments(11) == set()
+    await repo.delete_voice(10, "night")
+    assert await repo.get_voice(10) == {}

@@ -46,6 +46,7 @@ class MafiaBot(commands.Bot):
         self.repo = Repository(None)
         self.lobbies = LobbyManager()
         self.voice = VoiceControl()
+        self.narrations: dict = {}  # guild -> the latest narrator, to stop on shutdown
         self.health = None
         self.pending_archives: dict = {}  # finished game channels -> task
         # Extensions add their subcommands to this group.
@@ -121,6 +122,8 @@ class MafiaBot(commands.Bot):
             await self.archive(channel)
         self.pending_archives.clear()
         await self.voice.release_all()
+        for narration in self.narrations.values():
+            await narration.stop()
         if self.health is not None:
             await self.health.cleanup()
             self.health = None

@@ -13,7 +13,8 @@ from typing import Collection, Mapping
 import asyncpg
 
 from bot.services.layout import LayoutIds
-from bot.engine import MafiaRule, Role, RoleBands, Rules, Team, TieRule, check_role_bands
+from bot.engine import (MafiaRule, Role, RoleBands, Rules, SaveNotice, Team, TieRule,
+                        check_role_bands)
 
 log = logging.getLogger(__name__)
 
@@ -39,9 +40,17 @@ class Settings:
     first_night_seconds: int = 15  # "Get ready" before night one
     extra_player_seconds: int = 15  # added to discussion per living player over five
     role_bands: RoleBands | None = None  # None = the default table
+    announce_saves: SaveNotice = SaveNotice.NAMED
+    doctor_self_save: bool = True
+    doctor_repeat_save: bool = False
+    anonymous_votes: bool = False
+    first_night_kill: bool = True
+    narrator: bool = True  # speak in the host's voice channel
 
     def rules(self) -> Rules:
-        return Rules(self.mafia_rule, self.tie_rule, self.reveal_roles, self.role_bands)
+        return Rules(self.mafia_rule, self.tie_rule, self.reveal_roles, self.role_bands,
+                     self.announce_saves, self.doctor_self_save, self.doctor_repeat_save,
+                     self.anonymous_votes, self.first_night_kill)
 
 
 def _bands(value: str | None) -> RoleBands | None:
@@ -128,15 +137,25 @@ class Repository:
         return Settings(row["discussion_seconds"], row["vote_seconds"], row["night_seconds"],
                         TieRule(row["tie_rule"]), MafiaRule(row["mafia_vote_rule"]),
                         row["reveal_roles"], row["voice"], row["first_night_seconds"],
-                        row["extra_player_seconds"], _bands(row["role_bands"]))
+                        row["extra_player_seconds"], _bands(row["role_bands"]),
+                        # .get: games must still run before the database is updated
+                        SaveNotice(row.get("announce_saves", "named")),
+                        row.get("doctor_self_save", True),
+                        row.get("doctor_repeat_save", False),
+                        row.get("anonymous_votes", False),
+                        row.get("first_night_kill", True),
+                        row.get("narrator", True))
 
     async def save_settings(self, guild_id: int, settings: Settings) -> None:
         await self._run(lambda c: c.execute(
             """
             INSERT INTO guild_settings (guild_id, discussion_seconds, vote_seconds,
                 night_seconds, tie_rule, mafia_vote_rule, reveal_roles, voice,
-                first_night_seconds, extra_player_seconds, role_bands)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
+                first_night_seconds, extra_player_seconds, role_bands, announce_saves,
+                doctor_self_save, doctor_repeat_save, anonymous_votes, first_night_kill,
+                narrator)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14,
+                $15, $16, $17)
             ON CONFLICT (guild_id) DO UPDATE SET
                 discussion_seconds = EXCLUDED.discussion_seconds,
                 vote_seconds = EXCLUDED.vote_seconds,
@@ -148,13 +167,22 @@ class Repository:
                 first_night_seconds = EXCLUDED.first_night_seconds,
                 extra_player_seconds = EXCLUDED.extra_player_seconds,
                 role_bands = EXCLUDED.role_bands,
+                announce_saves = EXCLUDED.announce_saves,
+                doctor_self_save = EXCLUDED.doctor_self_save,
+                doctor_repeat_save = EXCLUDED.doctor_repeat_save,
+                anonymous_votes = EXCLUDED.anonymous_votes,
+                first_night_kill = EXCLUDED.first_night_kill,
+                narrator = EXCLUDED.narrator,
                 updated_at = now()
             """,
             guild_id, settings.discussion_seconds, settings.vote_seconds,
             settings.night_seconds, settings.tie_rule.value, settings.mafia_rule.value,
             settings.reveal_roles, settings.voice, settings.first_night_seconds,
             settings.extra_player_seconds,
-            None if settings.role_bands is None else json.dumps(settings.role_bands)))
+            None if settings.role_bands is None else json.dumps(settings.role_bands),
+            settings.announce_saves.value, settings.doctor_self_save,
+            settings.doctor_repeat_save, settings.anonymous_votes, settings.first_night_kill,
+            settings.narrator))
 
     # -- channels ----------------------------------------------------------
 
@@ -217,6 +245,38 @@ class Repository:
     async def delete_art(self, guild_id: int, moment: str) -> None:
         await self._run(lambda c: c.execute(
             "DELETE FROM guild_art WHERE guild_id = $1 AND moment = $2", guild_id, moment))
+
+    # -- narrator clips ----------------------------------------------------
+
+    async def get_voice(self, guild_id: int) -> dict[str, tuple[str, bytes]]:
+        """For running a game: any failure means the default clips."""
+        try:
+            return await self.load_voice(guild_id)
+        except Exception as error:  # a sound must never stop a game starting
+            log.warning("Could not load voice clips: %s", type(error).__name__)
+            return {}
+
+    async def load_voice(self, guild_id: int) -> dict[str, tuple[str, bytes]]:
+        rows = await self._run(lambda c: c.fetch(
+            "SELECT moment, filename, data FROM guild_voice WHERE guild_id = $1", guild_id))
+        return {row["moment"]: (row["filename"], bytes(row["data"])) for row in rows}
+
+    async def voice_moments(self, guild_id: int) -> set[str]:
+        rows = await self._run(lambda c: c.fetch(
+            "SELECT moment FROM guild_voice WHERE guild_id = $1", guild_id))
+        return {row["moment"] for row in rows}
+
+    async def save_voice(self, guild_id: int, moment: str, filename: str, data: bytes) -> None:
+        await self._run(lambda c: c.execute(
+            """
+            INSERT INTO guild_voice (guild_id, moment, filename, data) VALUES ($1, $2, $3, $4)
+            ON CONFLICT (guild_id, moment) DO UPDATE SET
+                filename = EXCLUDED.filename, data = EXCLUDED.data, updated_at = now()
+            """, guild_id, moment, filename, data))
+
+    async def delete_voice(self, guild_id: int, moment: str) -> None:
+        await self._run(lambda c: c.execute(
+            "DELETE FROM guild_voice WHERE guild_id = $1 AND moment = $2", guild_id, moment))
 
     # -- games -------------------------------------------------------------
 
@@ -350,7 +410,8 @@ class Repository:
         found = await self._run(lambda c: c.fetchval(
             "SELECT to_regclass('guild_settings') IS NOT NULL AND EXISTS ("
             "SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('guild_settings') "
-            "AND attname = 'role_bands' AND NOT attisdropped) "
+            "AND attname = 'first_night_kill' AND NOT attisdropped) "
             "AND to_regclass('guild_layout') IS NOT NULL "
-            "AND to_regclass('guild_art') IS NOT NULL"))
+            "AND to_regclass('guild_art') IS NOT NULL "
+            "AND to_regclass('guild_voice') IS NOT NULL"))
         return not found

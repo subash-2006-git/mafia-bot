@@ -7,10 +7,12 @@ import time
 
 import discord
 
-from bot.engine import MIN_PLAYERS, Game, NightResult, Phase, Role, Team, VoteResult
+from bot.engine import (MIN_PLAYERS, Game, NightResult, Phase, Role, SaveNotice, Team,
+                        VoteResult)
 from bot.services.channels import (create_game_channels, missing_permissions,
                                    remove_from_thread, set_speakers)
 from bot.services.lobby import Lobby
+from bot.services.narrator import TURN_LINES, Narration, has_any_clip
 from bot.services.fake_players import fake_actions, fake_votes
 from bot.views.day import DayVote, safe_name, vote_status
 from bot.services import layout, ping_role
@@ -72,6 +74,7 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
         return False
 
     lobby.settings, lobby.members = settings, members
+    lobby.home = lobby_channel  # where a rematch lobby would open
     lobby.art = await bot.repo.get_art(lobby.guild_id)
     lobby.voice_channel_id, voice_note = choose_voice(lobby, lobby_channel.guild)
     lobby.game = Game(lobby.players, settings.rules())
@@ -90,6 +93,7 @@ async def _set_up(bot, lobby: Lobby, lobby_channel: discord.TextChannel) -> bool
             **ping_players(lobby), **intro_card(lobby), view=RoleView(bot, lobby))
         if voice_note:
             await lobby.channels.channel.send(embed=embed("info", "🎙️ Voice", voice_note))
+        await start_narrator(bot, lobby, lobby_channel.guild)
     if not bot.lobbies.is_current(lobby):
         await teardown(bot, lobby)
         return False
@@ -116,6 +120,38 @@ def choose_voice(lobby: Lobby, guild: discord.Guild) -> tuple[int | None, str | 
                       "so this game is text only.")
     return state.channel.id, (f"🔊 Voice is on: join <#{state.channel.id}>. "
                               "I mute everyone at night, and the dead for good.")
+
+
+async def start_narrator(bot, lobby: Lobby, guild: discord.Guild) -> None:
+    """Join the host's voice channel to read the game out, if that is switched on."""
+    host = lobby.members.get(lobby.host_id)
+    state = host.voice if host is not None and lobby.settings.narrator else None
+    if state is None or state.channel is None:
+        return
+    allowed = state.channel.permissions_for(guild.me)
+    if not (allowed.connect and allowed.speak):
+        await lobby.channels.channel.send(embed=embed(
+            "info", "🔈 Narrator",
+            "I need **Connect** and **Speak** in your voice channel to narrate."))
+        return
+    clips = await bot.repo.get_voice(lobby.guild_id)
+    if not bot.lobbies.is_current(lobby) or not has_any_clip(clips):
+        return
+    previous = bot.narrations.get(lobby.guild_id)
+    if previous is not None:
+        await previous.stop()  # the last game may still be announcing its winner
+    lobby.narration = bot.narrations[lobby.guild_id] = Narration(state.channel, clips)
+
+
+def say(lobby: Lobby, moment: str) -> None:
+    if lobby.narration is not None:
+        lobby.narration.say(moment)
+
+
+async def hush(lobby: Lobby) -> None:
+    narration, lobby.narration = lobby.narration, None
+    if narration is not None:
+        await narration.stop()
 
 
 async def mute(bot, lobby: Lobby, user_ids: set[int]) -> None:
@@ -146,6 +182,7 @@ async def _run_rounds(bot, lobby: Lobby) -> None:
     except Exception:
         log.exception("Game in server %s stopped", lobby.guild_id)
         await bot.voice.release(lobby.guild_id)
+        await hush(lobby)
         channel = lobby.channels.channel if lobby.channels else None
         if channel is not None:
             try:
@@ -188,9 +225,12 @@ async def before_first_night(bot, lobby: Lobby) -> None:
     await set_speakers(lobby.channels, lobby.members, chat=(), thread=())
     await mute(bot, lobby, set(lobby.members))
     seconds = lobby.settings.first_night_seconds
+    peace = ("" if lobby.settings.first_night_kill
+             else "\n🕊️ The Mafia don't kill on the first night.")
+    say(lobby, "get_ready")
     await lobby.channels.channel.send(**scene(
         lobby, "night", "🌆 Get ready",
-        f"👇 Check your role with **My role**.\n⏳ Night falls {_deadline(seconds)}."))
+        f"👇 Check your role with **My role**.\n⏳ Night falls {_deadline(seconds)}.{peace}"))
     await asyncio.sleep(seconds)
 
 
@@ -209,13 +249,17 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
     button = ActionView("Night action", "🌙", lambda: lobby.turn)
     button.add_item(MyRoleButton(bot, lobby))
     status = None
+    say(lobby, "night")
     for role in TURNS:
         if not any(p.role is role for p in game.players.values()):
             continue  # never dealt, which everyone knows from the role counts
+        if role is Role.MAFIA and game.mafia_sleeps():
+            continue  # a rule everyone was told
         deadline = _deadline(seconds)
         text = (f"{WAITING[role]}\n👇 If that's you, press **Night action**.\n"
                 f"⏳ This turn ends {deadline}.")
         turn = lobby.turn = NightTurn(bot, lobby, role, deadline)
+        say(lobby, TURN_LINES[role])  # said for a dead role too, so it gives nothing away
         if status is None:
             status = await channels.channel.send(
                 **scene(lobby, "night", title, text), view=button)
@@ -231,7 +275,8 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
         await turn.close()
         lobby.turn = None
     button.stop()
-    await status.edit(view=None)
+    if status is not None:  # no turn at all: a peaceful first night with no other roles
+        await status.edit(view=None)
 
     result = game.resolve_night()
     if result.killed is not None:
@@ -240,6 +285,7 @@ async def play_night(bot, lobby: Lobby) -> NightResult:
         living = {p.id for p in game.living()}
         await set_speakers(channels, lobby.members, chat=living, thread=living)
         await mute(bot, lobby, dead(lobby))
+    say(lobby, morning_line(lobby, result))
     await channels.channel.send(**morning_card(lobby, result))
     if result.killed is not None:
         await tell_mafia_role(lobby, result.killed)
@@ -257,12 +303,23 @@ async def tell_mafia_role(lobby: Lobby, victim: int) -> None:
         log.warning("Could not tell the Mafia a role: %s", error)
 
 
+def morning_line(lobby: Lobby, result: NightResult) -> str:
+    """The voice tells no more than the morning card does."""
+    if result.killed is not None:
+        return "morning_death"
+    if result.saved is not None and lobby.settings.announce_saves is not SaveNotice.SILENT:
+        return "morning_saved"
+    return "morning_quiet"
+
+
 def morning_card(lobby: Lobby, result: NightResult) -> dict:
     title = heading(lobby, "Morning")
-    if result.saved is not None:
-        saved = lobby.mention(result.saved)
+    notice = lobby.settings.announce_saves
+    if result.saved is not None and notice is not SaveNotice.SILENT:
+        saved = lobby.mention(result.saved) if notice is SaveNotice.NAMED else None
         return scene(lobby, "morning_safe", f"🌅 {title}",
-                     f"🔪 The Mafia tried to kill {saved}, but 💉 the Doctor saved {saved}!")
+                     f"🔪 The Mafia tried to kill {saved or 'someone'}, "
+                     f"but 💉 the Doctor saved {saved or 'them'}!")
     if result.killed is None:
         return scene(lobby, "morning_safe", f"🌅 {title}", random.choice(QUIET_LINES))
     line = random.choice(DEATH_LINES).format(lobby.mention(result.killed))
@@ -324,6 +381,7 @@ async def hold_vote(bot, lobby: Lobby, moment: str, title: str, intro: str,
     fake_votes(lobby)
     button = ActionView("Vote", "⚖️", lambda: lobby.vote)
     button.add_item(MyRoleButton(bot, lobby))
+    say(lobby, "discussion" if moment == "day" else "revote")
     status = await channel.send(
         **scene(lobby, moment, title, f"{header}\n{progress()}"), view=button)
     if game.all_voted():
@@ -343,6 +401,7 @@ async def hold_vote(bot, lobby: Lobby, moment: str, title: str, intro: str,
                                   lobby.art, small=True))
         return result
     title = f"🗳️ Day {day} · the town has voted"
+    say(lobby, "no_elimination" if result.eliminated is None else "eliminated")
     if result.eliminated is None:
         await channel.send(**scene(lobby, "morning_safe", title,
                                    f"{tally}\n\n🕊️ **Nobody is eliminated.**"))
@@ -359,16 +418,18 @@ def vote_tally(lobby: Lobby, ballots: dict[int, int | None], voters: list[int]) 
     """One line for each choice, the most picked first and skips last."""
     if not ballots:
         return "Nobody voted."
+    anonymous = lobby.settings.anonymous_votes
     backers: dict[int | None, list[str]] = {}
     for voter, choice in ballots.items():
         backers.setdefault(choice, []).append(safe_name(lobby, voter))
     ranked = sorted(backers.items(), key=lambda item: (item[0] is None, -len(item[1])))
     lines = [f"{bar(len(names), len(ballots), 8)} **{len(names)}** "
-             f"{'Skip' if choice is None else safe_name(lobby, choice)} ← {', '.join(names)}"
+             f"{'Skip' if choice is None else safe_name(lobby, choice)}"
+             + ("" if anonymous else f" ← {', '.join(names)}")
              for choice, names in ranked]
     silent = [safe_name(lobby, voter) for voter in voters if voter not in ballots]
     if silent:
-        lines.append(f"Didn't vote: {', '.join(silent)}")
+        lines.append(f"Didn't vote: {len(silent) if anonymous else ', '.join(silent)}")
     return "\n".join(lines)
 
 
@@ -431,7 +492,11 @@ async def finish_game(bot, lobby: Lobby) -> None:
     winners = [lobby.mention(p.id) for p in game.players.values() if p.role.team is game.winner]
     ending["embed"].add_field(name="🏆 Winners", value=" ".join(winners), inline=False)
     ending["embed"].set_footer(text=f"Game over after {game.round} round(s)")
-    await channels.channel.send(**ending)
+    from bot.views.lobby import RematchView  # imported late: that module imports this one
+    say(lobby, moment)
+    if lobby.narration is not None:
+        lobby.narration.finish()  # says who won, then leaves
+    await channels.channel.send(**ending, view=RematchView(bot, lobby, HIDE_AFTER_SECONDS))
 
 
 async def teardown(bot, lobby: Lobby) -> None:
@@ -442,6 +507,7 @@ async def teardown(bot, lobby: Lobby) -> None:
     game_id, lobby.game_id = lobby.game_id, None
     channels, lobby.channels = lobby.channels, None
     lobby.turn = lobby.vote = None
+    await hush(lobby)
     if lobby.voice_channel_id is not None:
         lobby.voice_channel_id = None
         await bot.voice.release(lobby.guild_id)

@@ -57,6 +57,24 @@ each command twice.
 | `/mafia status` | anyone | show the current game |
 | `/mafia cancel` | host or Manage Server | stop the lobby or game |
 | `/mafia settings` | Manage Server | timers, tie rule, mafia vote rule, role reveal, voice |
+
+The dashboard also has rules for how saves are announced, the Doctor, anonymous votes and a
+peaceful first night. After updating, run `python -m bot.db.migrate` once.
+
+### Spoken narrator
+
+When the host is in a voice channel, the bot joins it and reads the game out. It needs the
+**Connect** and **Speak** permissions there, and `pip install -r requirements.txt`. On
+Linux, also install `libopus0`.
+
+The repository ships no sound files. Make the default clips once on your computer:
+
+    pip install piper-tts
+    python tools/make_voice.py
+
+Or upload your own for any moment on the dashboard's **Voice** page (MP3, WAV, OGG or M4A,
+up to 4 MB; the first 20 seconds play). A moment with no clip is silent. Switch the
+narrator off under Settings.
 | `/mafia stats`, `/mafia leaderboard` | anyone | results of finished games |
 | `/mafia help` | anyone | rules |
 | `/mafia-fill` | host, test server only | add test players |

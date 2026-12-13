@@ -7,12 +7,14 @@ from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
+from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
 from discord_server import BOT, Server
 
 from bot.db.repo import (DatabaseUnavailable, GameRecord, LeaderboardEntry, Settings,
                          StatsSummary)
 from bot.engine import TieRule
+from bot.services import narrator
 from bot.services.layout import LayoutIds
 from dashboard import channels
 from dashboard.app import MAX_UPLOAD, TOKEN, create_app
@@ -27,7 +29,8 @@ URL = "/g/5/settings"
 def form(**changes):
     data = {"first_night_seconds": "15", "night_seconds": "40", "discussion_seconds": "90",
             "extra_player_seconds": "15", "vote_seconds": "60", "tie_rule": "none",
-            "mafia_rule": "majority", "voice": "on", "action": "save"}
+            "mafia_rule": "majority", "voice": "on", "announce_saves": "named",
+            "doctor_self_save": "on", "first_night_kill": "on", "narrator": "on", "action": "save"}
     for row, counts in enumerate(((1, 1, 1), (2, 1, 1), (3, 2, 2))):
         data |= {f"role_{row}_{column}": str(n) for column, n in enumerate(counts)}
     return data | changes
@@ -250,3 +253,33 @@ async def test_artwork_upload(site, artwork):
                       data={"token": token, "moment": "night", "action": "reset"})
     repo.delete_art.assert_awaited_once_with(5, "night")
 
+
+
+async def test_voice_upload(site, tmp_path, monkeypatch):
+    client, repo, token = site
+    monkeypatch.setattr(narrator, "CLIP_DIR", tmp_path)
+    repo.voice_moments.return_value = set()
+    repo.load_voice.return_value = {}
+    url = "/g/5/voice"
+    page = await client.get(url, headers=HOST)
+    assert "media-src 'self'" in page.headers["Content-Security-Policy"]
+    assert "Silent: no clip yet" in await page.text()
+    assert (await client.get("/g/5/clip/night", headers=HOST)).status == 404
+
+    def upload(data):
+        body = FormData({"token": token, "moment": "night", "action": "upload"})
+        body.add_field("file", data, filename="x.bin")
+        return client.post(url, headers=HOST, data=body)
+
+    assert "Saved for Night falls" in await (await upload(b"ID3 sound")).text()
+    repo.save_voice.assert_awaited_once_with(5, "night", "night.mp3", b"ID3 sound")
+    repo.save_voice.reset_mock()
+    assert "Not saved." in await (await upload(b"not a sound")).text()
+    repo.save_voice.assert_not_awaited()
+
+    repo.load_voice.return_value = {"night": ("night.m4a", b"mine")}
+    played = await client.get("/g/5/clip/night", headers=HOST)
+    assert played.content_type == "audio/mp4" and await played.read() == b"mine"
+    await client.post(url, headers=HOST,
+                      data={"token": token, "moment": "night", "action": "reset"})
+    repo.delete_voice.assert_awaited_once_with(5, "night")

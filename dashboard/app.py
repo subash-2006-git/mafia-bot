@@ -8,6 +8,7 @@ from aiohttp import web
 
 from bot.db.repo import DatabaseUnavailable, Repository, Settings
 from bot.services.layout import LayoutIds
+from bot.services.narrator import LINES, default_clip
 from bot.views import theme
 from bot.views.theme import MOMENTS
 from dashboard import forms, pages
@@ -23,7 +24,7 @@ SCRIPT = Path(__file__).with_name("dashboard.js")
 
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; "
-                               "img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+                               "img-src 'self'; media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-store",
 }
@@ -260,6 +261,79 @@ async def picture(request: web.Request) -> web.Response:
     return web.Response(body=contents, content_type=f"image/{kind}")
 
 
+def _sound_type(data: bytes) -> str | None:
+    """The file type by its contents, as for pictures."""
+    if data.startswith(b"ID3") or (len(data) > 1 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0):
+        return "mp3"
+    if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        return "wav"
+    if data.startswith(b"OggS"):
+        return "ogg"
+    if data[4:8] == b"ftyp":
+        return "m4a"
+    return None
+
+
+SOUND_MIME = {"mp3": "audio/mpeg", "wav": "audio/wav", "ogg": "audio/ogg", "m4a": "audio/mp4"}
+
+
+async def _voice_page(request: web.Request, message: str = "", kind: str = "") -> web.Response:
+    guilds, guild_id = await _guild(request)
+    repo = request.app[REPO]
+    if await repo.needs_migration():
+        return _page(guilds, guild_id, "voice", pages.note(
+            "The database needs an update first: run  python -m bot.db.migrate", "bad"))
+    body = (pages.note(message, kind) if message else "") + pages.voice(
+        guild_id, await repo.voice_moments(guild_id), request.app[TOKEN])
+    return _page(guilds, guild_id, "voice", body)
+
+
+async def show_voice(request: web.Request) -> web.Response:
+    return await _voice_page(request)
+
+
+async def change_voice(request: web.Request) -> web.Response:
+    data = await _form(request)
+    _, guild_id = await _guild(request)
+    repo = request.app[REPO]
+    moment = data.get("moment")
+    if moment not in LINES:
+        raise web.HTTPBadRequest(text="Unknown clip.")
+    if await repo.needs_migration():
+        return await _voice_page(request)
+    if data.get("action") == "reset":
+        await repo.delete_voice(guild_id, moment)
+        return await _voice_page(request, "Back to the default clip.", "good")
+    upload = data.get("file")
+    if not isinstance(upload, web.FileField):
+        return await _voice_page(request, "Choose a file first.", "bad")
+    contents = upload.file.read(MAX_UPLOAD + 1)
+    extension = _sound_type(contents)
+    if len(contents) > MAX_UPLOAD:
+        return await _voice_page(request, "Not saved. The file is over 4 MB.", "bad")
+    if extension is None:
+        return await _voice_page(request, "Not saved. Use an MP3, WAV, OGG or M4A file.", "bad")
+    await repo.save_voice(guild_id, moment, f"{moment}.{extension}", contents)
+    return await _voice_page(
+        request, f"Saved for {LINES[moment][0]}. It applies from the next game.", "good")
+
+
+async def clip(request: web.Request) -> web.Response:
+    """The clip in use, for listening on the Voice page."""
+    _, guild_id = await _guild(request)
+    moment = request.match_info["moment"]
+    if moment not in LINES:
+        raise web.HTTPNotFound()
+    own = (await request.app[REPO].load_voice(guild_id)).get(moment)
+    if own is None:
+        path = default_clip(moment)
+        if path is None:
+            raise web.HTTPNotFound()
+        own = path.name, path.read_bytes()
+    name, contents = own
+    return web.Response(body=contents, content_type=SOUND_MIME[name.rpartition(".")[2]])
+
+
 def create_app(repo: Repository, directory, channels, port: int) -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=MAX_UPLOAD + 64 * 1024)
     app[REPO], app[DIRECTORY], app[CHANNELS] = repo, directory, channels
@@ -273,6 +347,9 @@ def create_app(repo: Repository, directory, channels, port: int) -> web.Applicat
     app.router.add_get(r"/g/{guild:\d{1,20}}/artwork", show_artwork)
     app.router.add_post(r"/g/{guild:\d{1,20}}/artwork", change_artwork)
     app.router.add_get(r"/g/{guild:\d{1,20}}/art/{moment:[a-z_]+}", picture)
+    app.router.add_get(r"/g/{guild:\d{1,20}}/voice", show_voice)
+    app.router.add_post(r"/g/{guild:\d{1,20}}/voice", change_voice)
+    app.router.add_get(r"/g/{guild:\d{1,20}}/clip/{moment:[a-z_]+}", clip)
     app.router.add_get(r"/g/{guild:\d{1,20}}/channels", show_channels)
     app.router.add_post(r"/g/{guild:\d{1,20}}/channels", change_channels)
     return app

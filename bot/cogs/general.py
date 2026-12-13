@@ -10,7 +10,7 @@ HELP_TEXT = (
     "**Mafia** is a party game of hidden roles. I am the narrator.\n\n"
     "🔪 **Mafia** pick someone to kill each night. They win when they are at least "
     "as many as everyone else.\n"
-    "💉 **Doctor** saves one player each night, themself included.\n"
+    "💉 **Doctor** saves one player each night.\n"
     "🔍 **Detective** learns one player's role each night.\n"
     "🧑‍🌾 **Civilians** discuss by day. The town wins when all Mafia are gone.\n\n"
     "👇 Press **My role** to see your role. At night the Mafia, Doctor and Detective press "

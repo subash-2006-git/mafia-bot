@@ -10,6 +10,14 @@ class MafiaRule(Enum):
     MAJORITY = "majority"
 
 
+class SaveNotice(Enum):
+    """What the town is told when the Doctor saves someone."""
+
+    NAMED = "named"
+    UNNAMED = "unnamed"
+    SILENT = "silent"
+
+
 class TieRule(Enum):
     NO_ELIMINATION = "none"
     REVOTE = "revote"

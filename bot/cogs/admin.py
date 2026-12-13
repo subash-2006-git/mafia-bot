@@ -9,13 +9,16 @@ from discord.app_commands import Choice, Range
 from discord.ext import commands
 
 from bot.db.repo import DatabaseUnavailable, Settings
-from bot.engine import BANDS, DEFAULT_ROLE_BANDS, MafiaRule, TieRule
+from bot.engine import BANDS, DEFAULT_ROLE_BANDS, MafiaRule, SaveNotice, TieRule
 from bot.services import layout
 from bot.views.theme import COLOURS
 
 log = logging.getLogger(__name__)
 
 TIE_TEXT = {TieRule.NO_ELIMINATION: "nobody is eliminated", TieRule.REVOTE: "one more vote"}
+SAVE_TEXT = {SaveNotice.NAMED: "the player is named",
+             SaveNotice.UNNAMED: "announced without a name",
+             SaveNotice.SILENT: "not announced"}
 MAFIA_TEXT = {MafiaRule.UNANIMOUS: "all who vote must agree",
               MafiaRule.MAJORITY: "the most picked dies; a tie kills nobody"}
 
@@ -39,6 +42,12 @@ def settings_embed(settings: Settings, title: str) -> discord.Embed:
         f"👁️ **Reveal a dead player's role:** {'yes' if settings.reveal_roles else 'no'}",
         f"🔊 **Voice muting:** "
         f"{'on, when the host is in a voice channel' if settings.voice else 'off'}",
+        f"💉 **A save is:** {SAVE_TEXT[settings.announce_saves]}",
+        f"💉 **Doctor self-save:** {'yes' if settings.doctor_self_save else 'no'}, "
+        f"**repeat save:** {'yes' if settings.doctor_repeat_save else 'no'}",
+        f"🕶️ **Anonymous votes:** {'yes' if settings.anonymous_votes else 'no'}",
+        f"🕊️ **Kill on the first night:** {'yes' if settings.first_night_kill else 'no'}",
+        f"🔈 **Spoken narrator:** {'on' if settings.narrator else 'off'}",
         f"🎭 **Roles:** {role_table(settings)}")))
 
 

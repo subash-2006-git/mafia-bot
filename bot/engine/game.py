@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Sequence
 
-from bot.engine.resolution import MafiaRule, TieRule, leaders, mafia_target
+from bot.engine.resolution import MafiaRule, SaveNotice, TieRule, leaders, mafia_target
 from bot.engine.roles import Role, Team, deal_roles, RoleBands
 
 
@@ -31,6 +31,11 @@ class Rules:
     tie_rule: TieRule = TieRule.NO_ELIMINATION
     reveal_roles: bool = False  # show a dead player's role
     role_bands: RoleBands | None = None  # None = the default table
+    announce_saves: SaveNotice = SaveNotice.NAMED
+    doctor_self_save: bool = True
+    doctor_repeat_save: bool = False  # the same player two nights running
+    anonymous_votes: bool = False  # show totals, not who voted for whom
+    first_night_kill: bool = True
 
 
 @dataclass
@@ -85,6 +90,10 @@ class Game:
         return [p for p in self.players.values()
                 if p.alive and (role is None or p.role is role)]
 
+    def mafia_sleeps(self) -> bool:
+        """True on a first night without a kill."""
+        return self.round == 1 and not self.rules.first_night_kill
+
     def night_targets(self, actor_id: int) -> list[int]:
         """Who this player may target tonight. Empty means they just sleep."""
         actor = self._living_player(actor_id, Phase.NIGHT)
@@ -92,9 +101,16 @@ class Game:
             return []
         if actor_id in self._investigated:
             return []
+        if actor.role is Role.MAFIA and self.mafia_sleeps():
+            return []
+        barred = set()  # who the doctor may not save
+        if not self.rules.doctor_repeat_save:
+            barred.add(self._last_protected.get(actor_id))
+        if not self.rules.doctor_self_save:
+            barred.add(actor_id)
         excluded = {
             Role.MAFIA: {p.id for p in self.living(Role.MAFIA)},
-            Role.DOCTOR: {self._last_protected.get(actor_id)},  # may save themself
+            Role.DOCTOR: barred,
             Role.DETECTIVE: {actor_id},
         }[actor.role]
         return [p.id for p in self.living() if p.id not in excluded]
@@ -106,7 +122,7 @@ class Game:
         """True when nobody with this role is left to act tonight."""
         self._require(Phase.NIGHT)
         if role is Role.MAFIA:
-            return all(p.id in self.mafia_votes for p in self.living(Role.MAFIA))
+            return self.mafia_sleeps() or all(p.id in self.mafia_votes for p in self.living(Role.MAFIA))
         if role is Role.DOCTOR:
             return all(p.id in self._protected for p in self.living(Role.DOCTOR))
         if role is Role.DETECTIVE:

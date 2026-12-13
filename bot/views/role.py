@@ -15,7 +15,7 @@ ROLE_TITLE = {
 }
 ROLE_TEXT = {
     Role.MAFIA: "Each night, choose someone to kill.",
-    Role.DOCTOR: "Each night, save one player, yourself included. Not the same one twice running.",
+    Role.DOCTOR: "Each night, save one player.",
     Role.DETECTIVE: "Each night, learn one player's role.",
     Role.CIVILIAN: "Find the Mafia. Discuss and vote them out.",
 }
@@ -31,6 +31,16 @@ def intro_card(lobby: Lobby) -> dict:
             name=f"{ROLE_EMOJI[role]} {role.value.title()}",
             value=str(len(lobby.game.living(role))))
     return message
+
+
+def role_rule(lobby: Lobby, role: Role) -> str:
+    """What the role does under this game's rules."""
+    if role is not Role.DOCTOR:
+        return ROLE_TEXT[role]
+    rules = lobby.game.rules
+    text = ("Each night, save one player, yourself included." if rules.doctor_self_save
+            else "Each night, save one other player.")
+    return text if rules.doctor_repeat_save else f"{text} Not the same one twice running."
 
 
 def _name(lobby: Lobby, user_id: int) -> str:
@@ -49,7 +59,7 @@ def role_text(lobby: Lobby, user_id: int) -> str:
     player = game.players.get(user_id)
     if player is None:
         return "You're not playing in this game."
-    text = f"{ROLE_EMOJI[player.role]} **{ROLE_TITLE[player.role]}.** {ROLE_TEXT[player.role]}"
+    text = f"{ROLE_EMOJI[player.role]} **{ROLE_TITLE[player.role]}.** {role_rule(lobby, player.role)}"
     if not player.alive:
         return (f"{text}\n\nYou're dead, so you can see all roles. Keep them secret.\n"
                 f"{all_roles(lobby)}")

@@ -1,5 +1,6 @@
-discord.py>=2.4,<3
+discord.py[voice]>=2.7,<3
 python-dotenv>=1.0,<2
 asyncpg>=0.29,<1
+imageio-ffmpeg>=0.5,<1
 pytest>=8
 pytest-asyncio>=0.24

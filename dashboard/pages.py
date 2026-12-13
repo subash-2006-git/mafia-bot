@@ -5,13 +5,17 @@ from html import escape
 from math import ceil
 
 from bot.db.repo import GameRecord, LeaderboardEntry, Settings, StatsSummary
-from bot.engine import BANDS, DEFAULT_ROLE_BANDS, MafiaRule, TieRule
+from bot.engine import BANDS, DEFAULT_ROLE_BANDS, MafiaRule, SaveNotice, TieRule
 from bot.engine.roles import MAX_SPECIALS
 from bot.services.layout import KINDS, Layout
+from bot.services.narrator import LINES, default_clip
 from bot.views.theme import MOMENTS
 from dashboard.forms import NUMBERS
 
 TIE_TEXT = {TieRule.NO_ELIMINATION: "Nobody is eliminated", TieRule.REVOTE: "One more vote"}
+SAVE_TEXT = {SaveNotice.NAMED: "Name the saved player",
+             SaveNotice.UNNAMED: "Say someone was saved",
+             SaveNotice.SILENT: "Say nothing"}
 MAFIA_TEXT = {MafiaRule.MAJORITY: "Most picked dies; a tie kills nobody",
               MafiaRule.UNANIMOUS: "All who choose must agree"}
 
@@ -78,6 +82,9 @@ tr:last-child th{border-bottom:0}
 .track i{display:block;height:100%;background:var(--accent)}
 .avatar{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;
   margin-right:10px;border-radius:50%;background:var(--soft);font-size:12px}
+figure audio{width:100%;margin:8px 0}figure form{display:flex;flex-direction:column;gap:6px}
+.quote{color:var(--dim);margin:2px 0}
+.clips{grid-template-columns:repeat(auto-fill,minmax(260px,1fr));margin-bottom:20px}.clips section{margin:0}
 figure{margin:0}figure img{width:100%;border-radius:10px;display:block;margin:8px 0}
 figure input[type=file]{width:100%;color:var(--dim);margin-bottom:8px}
 .note{padding:12px 16px;border-radius:10px;border:1px solid var(--line);margin-bottom:16px}
@@ -100,6 +107,9 @@ TABS = {
                  _icon('<path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/>')),
     "artwork": ("Artwork", "The picture on each card.", _icon(
         '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 17 5-5 4 4 3-3 6 6"/>')),
+    "voice": ("Voice", "What the narrator says, moment by moment.", _icon(
+        '<rect x="9" y="3" width="6" height="11" rx="3"/>'
+        '<path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>')),
     "stats": ("Stats", "Results of finished games.", _icon('<path d="M5 20V11M12 20V4M19 20v-6"/>')),
 }
 
@@ -224,11 +234,26 @@ def settings_form(settings: Settings, token: str, typed=None) -> str:
                   choice("tie_rule", TIE_TEXT, settings.tie_rule))
         + _select("mafia_rule", "Mafia kill", MAFIA_TEXT,
                   choice("mafia_rule", MAFIA_TEXT, settings.mafia_rule))
+        + _select("announce_saves", "When the Doctor saves", SAVE_TEXT,
+                  choice("announce_saves", SAVE_TEXT, settings.announce_saves))
         + "</div>"
         + _check("reveal_roles", "Reveal roles", "Show everyone a dead player's role.",
                  ticked("reveal_roles", settings.reveal_roles))
         + _check("voice", "Voice muting", "Mute players when the host is in a voice channel.",
                  ticked("voice", settings.voice))
+        + _check("narrator", "Spoken narrator",
+                 "Read the game out in the host's voice channel.",
+                 ticked("narrator", settings.narrator))
+        + "".join(_check(name, label, hint, ticked(name, getattr(settings, name)))
+                  for name, label, hint in (
+                      ("doctor_self_save", "Doctor can self-save",
+                       "The Doctor may save themself."),
+                      ("doctor_repeat_save", "Doctor can repeat a save",
+                       "The same player two nights running."),
+                      ("anonymous_votes", "Anonymous votes",
+                       "Show totals, not who voted for whom."),
+                      ("first_night_kill", "Kill on the first night",
+                       "Untick so everyone reaches the first discussion.")))
         + '</section><div class="actions"><span data-status>Changes apply from the next game.</span>'
         '<button name="action" value="save">Save changes</button>'
         '<button class="plain" name="action" value="reset" formnovalidate>'
@@ -361,3 +386,28 @@ def artwork(guild_id: int, own: set[str], token: str) -> str:
             "pictures look best. Only upload what you're allowed to use.</small><br>"
             f'<div class="grid">{cards}</div></section>')
 
+
+def voice(guild_id: int, own: set[str], token: str) -> str:
+    cards = []
+    for moment, (label, words) in LINES.items():
+        if moment in own:
+            source = "Your clip"
+        else:
+            source = "Default clip" if default_clip(moment) else "Silent: no clip yet"
+        player = (f'<audio controls preload="none" src="/g/{guild_id}/clip/{moment}"></audio>'
+                  if moment in own or default_clip(moment) else "")
+        cards.append(
+            f'<section><figure><form method="post" enctype="multipart/form-data">'
+            f'<input type="hidden" name="token" value="{token}">'
+            f'<input type="hidden" name="moment" value="{moment}">'
+            f"<label>{label}<small>{source}</small></label>"
+            f'<div class="quote">&ldquo;{escape(words)}&rdquo;</div>{player}'
+            f'<input type="file" name="file" accept=".mp3,.wav,.ogg,.m4a" '
+            f'aria-label="Clip for {label}">'
+            '<button name="action" value="upload">Upload</button>'
+            + ('<button class="plain" name="action" value="reset">Use default</button>'
+               if moment in own else "")
+            + "</form></figure></section>")
+    return ('<div class="estimate">MP3, WAV, OGG or M4A up to 4 MB. Only the first 20 seconds '
+            "play. Upload only what you're allowed to use.</div>"
+            f'<div class="grid clips">{"".join(cards)}</div>')

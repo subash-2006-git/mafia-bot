@@ -3,7 +3,8 @@
 from typing import Mapping
 
 from bot.db.repo import Settings
-from bot.engine import BANDS, DEFAULT_ROLE_BANDS, MafiaRule, TieRule, check_role_bands
+from bot.engine import (BANDS, DEFAULT_ROLE_BANDS, MafiaRule, SaveNotice, TieRule,
+                        check_role_bands)
 
 # name: (label, lowest, highest, hint). The limits match the database's.
 NUMBERS = {
@@ -28,12 +29,16 @@ def parse(data: Mapping[str, str]) -> Settings:
     check_role_bands(bands)
     try:
         tie, mafia = TieRule(data.get("tie_rule")), MafiaRule(data.get("mafia_rule"))
+        saves = SaveNotice(data.get("announce_saves"))
     except ValueError:
         raise ValueError("Choose one of the listed rules.") from None
     return Settings(
         **values, tie_rule=tie, mafia_rule=mafia,
         reveal_roles="reveal_roles" in data, voice="voice" in data,
-        role_bands=None if bands == DEFAULT_ROLE_BANDS else bands)
+        role_bands=None if bands == DEFAULT_ROLE_BANDS else bands, announce_saves=saves,
+        **{name: name in data for name in (
+            "doctor_self_save", "doctor_repeat_save", "anonymous_votes", "first_night_kill",
+            "narrator")})
 
 
 def _number(data: Mapping[str, str], name: str, label: str) -> int:
